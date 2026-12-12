@@ -193,6 +193,7 @@ public partial class OcrScannerService : IDisposable
     /// Fires once per entry; resets after the screen is left.
     /// </summary>
     public event Action? BanScreenDetected;
+    public event Action<SoloSide>? SoloGroupChanged;
     // A completed run can be followed directly by the next preparation board.
     public Func<Task>? GameplayRestartedAsync {get;set;}
 
@@ -1218,10 +1219,10 @@ public partial class OcrScannerService : IDisposable
     private static (int Width, int Height) GetPngDimensions(byte[] image) => ImageBytes.GetDimensions(image);
 
     /// <summary>Successful manual recording also consumes this opening screen.</summary>
-    public void MarkInformationRecorded()
+    public void MarkInformationRecorded(SoloSide side = SoloSide.None)
     {
         _startupOpportunityConsumed = true;
-        _informationState.MarkRecorded();
+        _informationState.MarkRecorded(side);
     }
 
     public bool TryStartNewRun(bool bansChanged) => _informationState.TryStartNewRun(bansChanged);
@@ -1250,6 +1251,13 @@ public partial class OcrScannerService : IDisposable
         {
             AppLogger.Info("BanScreen", "Validated opening info screen detected");
             BanScreenDetected?.Invoke();
+        }
+        else if (opening && _informationState.WatchingGroup)
+        {
+            using var pixels = BanScreenPixels.Load(screenshot);
+            var side = pixels == null ? SoloSide.None : SoloOpening.VisibleSide(pixels);
+            if (_informationState.ObserveGroup(side) && !_pauseBanScreenDetection && IsCurrentCapture(connection, captureRevision))
+                SoloGroupChanged?.Invoke(side);
         }
         if (canRearm && !_informationState.IsConsumed)
             AppLogger.Info("BanScreen", "Confirmed gameplay or run lobby; next automatic opening armed");

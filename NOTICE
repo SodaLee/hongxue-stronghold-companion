@@ -102,3 +102,7 @@ Modifications copyright (c) 2026 StrongholdAssistant contributors.
 The unmodified data/covenant_bar_digits.json contains game glyph samples
 from the same project's ASSETS.md. Game artwork and glyphs belong to
 Hypergryph, separate from the software license.
+
+QuinCoach 0.7 · 2026-12-13. Modified solo opening detection, covenant
+scroll reconciliation, route comparison, run isolation, roster editing,
+version display and the regression harness on the independent coach branch.

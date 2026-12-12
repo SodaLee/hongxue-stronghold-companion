@@ -9,9 +9,9 @@ using System.Text;
 
 [assembly: AssemblyTitle("鸿雪·卫戍助手")]
 [assembly: AssemblyProduct("Hongxue Stronghold Companion")]
-[assembly: AssemblyVersion("0.0.0.0")]
-[assembly: AssemblyFileVersion("0.0.0.0")]
-[assembly: AssemblyInformationalVersion("LOCAL")]
+[assembly: AssemblyVersion("0.7.0.0")]
+[assembly: AssemblyFileVersion("0.7.0.0")]
+[assembly: AssemblyInformationalVersion("0.7.0")]
 
 namespace HongxueCompanion.Launcher
 {

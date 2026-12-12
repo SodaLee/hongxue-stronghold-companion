@@ -761,6 +761,7 @@ public partial class App : Application
             Dispatcher.Invoke(() =>
             {
                 enemyVm.RecognitionFailed(message);
+                coach.OpeningFailed(message);
                 sidePanel.ShowToast(message);
             });
 
@@ -771,14 +772,14 @@ public partial class App : Application
 
         _banScreenAnalyzer.AnalysisCompleted += result =>
         {
-            _ocrScanner.MarkInformationRecorded();
+            _ocrScanner.MarkInformationRecorded(result.SelectedGroup);
             Dispatcher.Invoke(() =>
             {
                 banVm.SetCovenantBans(result.CoreCovenants.Concat(result.AdditionalCovenants).Where(c => c.IsBanned).Select(c => c.Name), result.MissingCovenants);
                 operatorVm.SetAvailableCovenants(result.CoreCovenants.Concat(result.AdditionalCovenants)
                     .Where(c => !c.IsBanned).Select(c => c.Name), result.MissingCovenants);
                 deploy.SetRunCovenants(result, banVm.BannedNames);
-                coach.SetRecorded(true);
+                coach.SetRecorded(true, result);
                 sidePanel.ApplyAutomaticCurrentRunFilters();
                 if (result.EnemyFaction is null)
                     enemyVm.RecognitionFailed("盟约已录入，本次敌人信息未完整读出，可点击“截屏录入”重试。");
@@ -808,6 +809,7 @@ public partial class App : Application
             _ocrScanner.ResetEconomy();
             await Dispatcher.InvokeAsync(async () =>
             {
+                banVm.ClearRunBans();
                 coach.NewRun();
                 sidePanel.StartCustomRun();
                 await deploy.StartNewRunAsync();
@@ -862,6 +864,7 @@ public partial class App : Application
             }
         }
         _ocrScanner.RecordStartupInformationAsync = () => RecordInformationAsync(showGameResult: false);
+        _ocrScanner.SoloGroupChanged += side => _banScreenAnalyzer.SwitchSoloGroup(side);
         _ocrScanner.BanScreenDetected += async () => await RecordInformationAsync(opening: true);
         _ocrScanner.RegulationLevelChanged += () =>
             Dispatcher.Invoke(() => enemyVm.RegulationLevel = _ocrScanner.RegulationLevel);
@@ -973,8 +976,7 @@ public partial class App : Application
         AppLogger.Info("App", "Startup complete");
         AppLogger.SetGamePresenceCheck(() => captureService.Connection.IsAdb || _windowTracker.IsGameFound);
 
-        // Development version 0.0.0 keeps the upstream update service disabled.
-        _ = _sidePanel.StartUpdateCheckAsync();
+        // QuinCoach is distributed separately from the upstream releases.
         return true;
     }
 

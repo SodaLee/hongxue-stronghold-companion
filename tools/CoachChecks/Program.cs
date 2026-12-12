@@ -17,6 +17,84 @@ void Check(bool ok, string reason)
     if (!ok) throw new InvalidOperationException(reason);
     total++;
 }
+// Optional real OCR fixture run. Use 24-bit BMP copies of the three single_player screenshots.
+if (args.Length == 3 && args[1] == "--solo")
+{
+    var dataDir=Path.GetFullPath(args[0]);
+    var labels=JsonDocument.Parse(File.ReadAllText(Path.Combine(dataDir,"covenants.json")))
+        .RootElement.GetProperty("covenants").EnumerateArray().ToArray();
+    List<string> Names(bool core)=>labels.Where(c=>(c.GetProperty("bondType").GetString()=="SEASON")==core)
+        .Select(c=>c.GetProperty("name").GetString()!).ToList();
+    using var engine=new MaaOcrEngine(dataDir);
+    var strategy=new HongxueCompanion.Core.GameModes.GarrisonProtocol.GarrisonOcrStrategy();
+    var detector=new InformationScreenDetector(engine,strategy);
+    byte[] Frame(string file)=>File.ReadAllBytes(Path.Combine(args[2],file+".bmp"));
+    foreach (var (file,n,expected,clipped) in new[] {
+        ("single_player1.png",8,10,false),("single_player2.png",10,10,true),
+        ("single_player2_scrolled.png",10,16,false),("image.webp",10,10,true)})
+    {
+        if (file=="image.webp" && !File.Exists(Path.Combine(args[2],file+".bmp"))) continue;
+        var data=Frame(file);
+        using var pix=BanScreenPixels.Load(data)!;
+        int w=pix.Width,h=pix.Height;
+        Check(await detector.IsOpeningScreenAsync(data,w,h),file+" title");
+        var scan=await BanCovenantReader.ReadAsync(engine,strategy,data,w,h,Names(true),Names(false));
+        var side=SoloOpening.VisibleSide(pix);
+        Console.WriteLine($"{file} {side} core={scan.Core.Count} additional={scan.Additional.Count} scroll={scan.NeedsScroll}");
+        Check(scan.Core.Count==n && scan.Additional.Count==expected && scan.NeedsScroll==clipped,file+" labels");
+        Check(side==SoloSide.Left && side==SoloOpening.Selection(scan.Core,w),file+" group");
+        // Mirror only the core panel in memory to test actual right-side pixel detection.
+        int pitch = (w*3+3)&~3, start = BitConverter.ToInt32(data,10);
+        var flipped = data.ToArray();
+        for(int y=h*13/100;y<h*65/100;y++)
+        {
+            int row = start + (h-1-y)*pitch;
+            for(int x=0;x<w*70/100;x++)
+                Buffer.BlockCopy(data,row+3*(w*70/100-1-x),flipped,row+3*x,3);
+        }
+        using var mirror=BanScreenPixels.Load(flipped)!;
+        Check(SoloOpening.VisibleSide(mirror)==SoloSide.Right,file+" right-side highlight");
+        if (file=="image.webp")
+            Check(scan.Core.Where(c=>!c.IsBanned).Select(c=>c.Name).ToHashSet()
+                .SetEquals(["维多利亚","伊比利亚","卡西米尔","萨尔贡","叙拉古"]),"user opening");
+    }
+
+    if (File.Exists(Path.Combine(args[2],"coop.bmp")))
+    {
+        var data=Frame("coop");
+        using var pix=BanScreenPixels.Load(data)!;
+        var scan=await BanCovenantReader.ReadAsync(engine,strategy,data,pix.Width,pix.Height,Names(true),Names(false));
+        Check(!SoloOpening.Grouped(scan.Core,pix.Width) && scan.Core.Count==8 && scan.Core.All(c=>!c.IsBanned)
+            && scan.Additional.Where(c=>c.IsBanned).Select(c=>c.Name).ToHashSet().SetEquals(["迅捷","不屈"]),
+            "co-op is not a solo choice");
+    }
+
+    // Mask the lower row of the same game for the first capture. The upstream top
+    // and scrolled fixture files come from different games and must never be fused.
+    var lower=Frame("single_player2_scrolled.png");
+    var upper=lower.ToArray();
+    int stride=(BitConverter.ToInt32(upper,18)*3+3)&~3;
+    Check(BitConverter.ToInt16(upper,28)==24 && BitConverter.ToInt32(upper,22)==1080,"fixture format");
+    Array.Clear(upper,BitConverter.ToInt32(upper,10),stride*220);
+    var analyzer=new BanScreenAnalyzer(()=>Task.FromResult<byte[]?>(upper),engine,strategy,
+        new EnemyRecognizer(engine,strategy,new BossDataService()),ops,Names(true),Names(false));
+    int scrolls=0;
+    BanScreenResult? saved=null;
+    string? failure=null;
+    analyzer.AnalysisCompleted+=v=>saved=v;
+    analyzer.AnalysisFailed+=v=>failure=v;
+    analyzer.ScrollInformationPanelAsync=()=>{scrolls++;return Task.FromResult<(byte[]?,bool)>((lower,true));};
+    await analyzer.RunAnalysisAsync(false);
+    Check(failure==null && saved?.SelectedGroup==SoloSide.Left && saved.AdditionalCovenants.Count==16 &&
+        scrolls==1,"two-frame OCR "+failure);
+    var before=saved!;
+    Check(analyzer.SwitchSoloGroup(SoloSide.Right) && saved!.SelectedGroup==SoloSide.Right &&
+        saved.CoreCovenants.All(c=>before.CoreCovenants.Single(b=>b.Name==c.Name).IsBanned!=c.IsBanned)
+        && saved.AdditionalCovenants.SequenceEqual(before.AdditionalCovenants) && scrolls==1,"flip without re-scroll");
+    Check(analyzer.SwitchSoloGroup(SoloSide.Left) && !analyzer.SwitchSoloGroup(SoloSide.Left),"return to original");
+    Console.WriteLine($"PASS: {total} solo OCR assertions");
+    return;
+}
 Turn Sample(int round,int level,string hand="",string shelf="",int? money=9,int? cost=5)
 {
     DeployPoolState pool = new();
@@ -537,6 +615,40 @@ for(int r=1;r<=15;r++)
     opening.Observe(false,true);
     opening.Observe(false,true);
     Check(!opening.Observe(true,false) && opening.Observe(true,false) && opening.TryStartNewRun(false),"same bans on next run");
+}
+
+// Solo group switching, partial reads and layout isolation.
+{
+    var groups=new[]{"维多利亚","萨尔贡","伊比利亚","叙拉古","卡西米尔","炎","莱塔尼亚","乌萨斯","阿戈尔","谢拉格"}
+        .Select((n,i)=>new CovenantBanState(n,i>=5,200+75*(i%5)+650*(i/5))).ToArray();
+    var small=new[]{"精准","助力","远见","投资人","不屈","调和","协防干员","独行","绝技","聚合","迅捷","坚守","奇迹","突袭","灵巧","奥术"}
+        .Select((n,i)=>new CovenantBanState(n,i>=11,i*120)).ToArray();
+    var top=new BanCovenantReadResult(groups,small[..10],[],[],10,10,true,true,NeedsScroll:true);
+    var next=new BanCovenantReadResult(groups[2..],small[9..],[],[],8,7,false,true);
+    var joined=SoloOpening.Merge(top,next);
+    Check(joined.Additional.Count==16 && !joined.NeedsScroll && joined.Additional.Count(c=>c.IsBanned)==5,"merge across scroll");
+    Check(SoloOpening.Merge(top,next with {Additional=small[11..]}).NeedsScroll,"missing row");
+    Check(SoloOpening.Merge(top,next with {Additional=[small[9] with {IsBanned=true},..small[10..]]}).NeedsScroll,"contradictory overlap");
+    Check(SoloOpening.Merge(top,next with {Core=[],Additional=small[10..]}).NeedsScroll,"unrelated captures");
+    var right=SoloOpening.Select(groups,SoloSide.Right);
+    Check(SoloOpening.Selection(groups,1920)==SoloSide.Left && SoloOpening.Selection(right,1920)==SoloSide.Right,"both groups");
+    Check(SoloOpening.Selection(groups.Select(c=>c with {IsBanned=false}).ToArray(),1920)==SoloSide.None,"transition");
+    Check(!SoloOpening.Grouped(groups.Select((c,i)=>c with {X=100+i*120}).ToArray(),1920),"continuous co-op row");
+    var state=new InformationScreenState();
+    state.TryStartNewRun(false);
+    state.MarkRecorded(SoloSide.Left);
+    Check(!state.ObserveGroup(SoloSide.Right) && !state.ObserveGroup(SoloSide.None) &&
+        !state.ObserveGroup(SoloSide.Right) && state.ObserveGroup(SoloSide.Right),"two stable frames");
+    state.MarkRecorded(SoloSide.Right);
+    Check(!state.ObserveGroup(SoloSide.Right) && !state.TryStartNewRun(false),"switch keeps run");
+    state.Observe(false,true);
+    state.Observe(false,true);
+    Check(!state.WatchingGroup && state.TryStartNewRun(false),"next opening discards groups");
+    var both=new BanScreenResult(groups,small,null,new HashSet<string>()){SelectedGroup=SoloSide.Left};
+    var leftFit=coach.GroupPick(both,SoloSide.Left);
+    var rightFit=coach.GroupPick(both,SoloSide.Right);
+    Check(leftFit.Route!=Suzuran && rightFit.Route is not (Chiave or Siracusa),"each preview uses own pool");
+    Check(both.CoreCovenants.SequenceEqual(groups),"preview does not mutate active group");
 }
 
 foreach(string directory in args.Skip(1))

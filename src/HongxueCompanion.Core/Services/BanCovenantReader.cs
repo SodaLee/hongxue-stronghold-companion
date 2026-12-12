@@ -96,9 +96,11 @@ public static class BanCovenantReader
                 (additionalHeader.Box.Y + additionalHeader.Box.H) / (double)imgHeight,
                 banHeader is null ? 1 : banHeader.Box.Y / (double)imgHeight, panel,
                 additionalCovenantNames, "Additional", greenThreshold);
+            bool solo = SoloOpening.Grouped(core.Covenants, imgWidth);
             return new BanCovenantReadResult(core.Covenants, additional.Covenants, core.Unnamed, additional.Unnamed,
                 core.Slots, additional.Slots, coreHeader is not null, true,
                 core.HasIncompleteRows, additional.HasIncompleteRows,
+                solo ? additional.Covenants.Count < SoloOpening.RequiredAdditional(core.Covenants.Count) :
                 (core.Rows > 1 || coreHeader is null) && banHeader is null && additional.Covenants.Count < additionalCovenantNames.Count
                     && (BanIconGrid.HasClippedBottomRow(pixels!)
                     || additional.HasIncompleteRows
@@ -202,7 +204,8 @@ public static class BanCovenantReader
             int boxHeight = (int)(iconHeight * 0.45);
             int boxX = (int)(slot.CenterX - boxWidth / 2.0);
             int boxY = (int)(slot.Bottom + iconHeight * 0.02);
-            if (boxX < 0 || boxY < 0 || boxX + boxWidth > imgWidth || boxY + boxHeight > imgHeight)
+            // A faded label at the very bottom belongs to the next scroll frame.
+            if (boxX < 0 || boxY < 0 || boxX + boxWidth > imgWidth || boxY + boxHeight > imgHeight * .985)
                 continue;
 
             pending.Add((slot, boxX, boxY, boxWidth, boxHeight));

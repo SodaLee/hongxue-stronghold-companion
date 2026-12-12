@@ -56,6 +56,15 @@ public sealed partial class RunCoach
         && Supply(b.Bond) >= (b.Bond is "精准" or "坚守" or "突袭" ? 2 : 3));
     public string[] FocusChoices() => OpenBranches().SelectMany(b => b.Carries).Where(Ok).Distinct().ToArray();
 
+    public Fit GroupPick(BanScreenResult result, SoloSide side)
+    {
+        var bans = new BanViewModel();
+        var core = SoloOpening.Select(result.CoreCovenants, side);
+        bans.SetCovenantBans(core.Concat(result.AdditionalCovenants)
+            .Where(c => c.IsBanned).Select(c => c.Name), result.MissingCovenants);
+        return new RunCoach(_ops.Values, bans, _gear.Values).Rank()[0];
+    }
+
     // Relative priorities are heuristics, deliberately not displayed as win probabilities.
     public Fit[] Rank()
     {

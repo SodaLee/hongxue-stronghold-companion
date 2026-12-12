@@ -16,7 +16,10 @@ public record BanScreenResult(
     IReadOnlyList<CovenantBanState> CoreCovenants,
     IReadOnlyList<CovenantBanState> AdditionalCovenants,
     string? EnemyFaction,
-    IReadOnlySet<string> MissingCovenants);
+    IReadOnlySet<string> MissingCovenants)
+{
+    public SoloSide SelectedGroup { get; init; }
+}
 
 /// <summary>
 /// Orchestrates the ban-screen analysis: one screenshot of the "确认本局信息" screen,
@@ -101,6 +104,24 @@ public sealed class BanScreenAnalyzer
         _additionalCovenantNames = additionalCovenantNames;
     }
 
+    public bool SwitchSoloGroup(SoloSide side)
+    {
+        if (side == SoloSide.None || Interlocked.CompareExchange(ref _running, 1, 0) != 0) return false;
+        try
+        {
+            if (_lastResult is not { SelectedGroup: not SoloSide.None } last ||
+                last.SelectedGroup == side || _lastCaptureRevision != CaptureRevisionProvider()) return false;
+            var result = last with { CoreCovenants = SoloOpening.Select(last.CoreCovenants, side), SelectedGroup = side };
+            _lastShotHash = null;
+            _lastResult = result;
+            _lastAutoBans = ComputeAutoBans(result);
+            AutoBanListComputed?.Invoke(_lastAutoBans);
+            AnalysisCompleted?.Invoke(result);
+            return true;
+        }
+        finally { Interlocked.Exchange(ref _running, 0); }
+    }
+
     // ── Public entry point ────────────────────────────────────────────────────
 
     /// <summary>
@@ -160,8 +181,8 @@ public sealed class BanScreenAnalyzer
                 return _lastEnemy is not null;
             }
 
-            diagnosticFrame = ImageBytes.ToPng(shot);
-            AppLogger.SaveArtifact("ban-attempt", diagnosticFrame, ".png");
+            diagnosticFrame = OperatingSystem.IsWindows() ? ImageBytes.ToPng(shot) : shot;
+            AppLogger.SaveArtifact("ban-attempt", diagnosticFrame, ImageBytes.Extension(diagnosticFrame));
             AppLogger.Info("BanAnalyzer", $"Screenshot ready: {rawWidth}x{rawHeight}");
 
             // 小图（例如被缩放过的录像截图）先把文字放大到 OCR 能读的尺寸；
@@ -180,14 +201,14 @@ public sealed class BanScreenAnalyzer
                 var (width, height) = GetPngDimensions(frame);
                 (shot, imgWidth, imgHeight) = ScreenshotNormalizer.EnsureAnalysable(frame, width, height);
                 capturedAt = DateTimeOffset.Now;
-                diagnosticFrame = ImageBytes.ToPng(shot);
+                diagnosticFrame = OperatingSystem.IsWindows() ? ImageBytes.ToPng(shot) : shot;
                 diagnosticResult = new { Status = "滚动后分析未完成；此前盟约结果属于前一帧，请结合日志查看" };
-                AppLogger.SaveArtifact(artifact, diagnosticFrame, ".png");
+                AppLogger.SaveArtifact(artifact, diagnosticFrame, ImageBytes.Extension(diagnosticFrame));
             }
 
             var read = await ReadPanelAsync();
             if (captureRevision != CaptureRevisionProvider()) return false;
-            BanCovenantReadResult? completeCore = HasCompleteCore(read) ? read : null;
+            BanCovenantReadResult? completeCore = HasCompleteCore(read, imgWidth) ? read : null;
             var upScrolls = 0;
             if (completeCore is null && ScrollInformationPanelUpAsync is { } scrollUp)
             {
@@ -209,7 +230,7 @@ public sealed class BanScreenAnalyzer
                     UseScrolledFrame(next, nextHash, "ban-scroll-up");
                     read = await ReadPanelAsync();
                     if (captureRevision != CaptureRevisionProvider()) return false;
-                    if (HasCompleteCore(read)) completeCore = read;
+                    if (HasCompleteCore(read, imgWidth)) completeCore = read;
                     AppLogger.Info("BanAnalyzer", $"Panel read after {upScrolls} upward scroll(s): core={read.Core.Count}, complete={completeCore is not null}");
                 }
                 if (captureRevision != CaptureRevisionProvider()) return false;
@@ -222,10 +243,46 @@ public sealed class BanScreenAnalyzer
             }
 
             bool settled = true;
+            SoloSide selectedGroup = SoloSide.None;
+            bool solo = completeCore != null && SoloOpening.Grouped(completeCore.Core, imgWidth);
+            if (solo)
+            {
+                selectedGroup = SoloOpening.Selection(completeCore!.Core, imgWidth);
+                if (selectedGroup == SoloSide.None)
+                {
+                    AnalysisFailed?.Invoke("核心盟约尚未选定。请等待左组或右组亮起后再录入。");
+                    return false;
+                }
+                completeCore = completeCore with { Core = SoloOpening.Select(completeCore.Core, selectedGroup) };
+                read = completeCore;
+            }
             for (var scrolls = 0; ; scrolls++)
             {
                 if (completeCore is not null)
                 {
+                    if (solo && scrolls > 0)
+                    {
+                        if (!settled)
+                        {
+                            scrollMessage = null;
+                            AnalysisFailed?.Invoke("滚动未稳定，请露出末行小盟约名称后点「录入开局」。");
+                            return false;
+                        }
+                        var currentSide = SoloOpening.Selection(read.Core, imgWidth);
+                        if (currentSide != SoloSide.None)
+                        {
+                            // A switch while scrolling is valid only if both name sets are unchanged.
+                            if (currentSide != selectedGroup && read.Core.Count == completeCore.Core.Count &&
+                                read.Core.OrderBy(c => c.X).Select(c => c.Name)
+                                    .SequenceEqual(completeCore.Core.OrderBy(c => c.X).Select(c => c.Name)))
+                            {
+                                selectedGroup = currentSide;
+                                completeCore = completeCore with { Core = SoloOpening.Select(completeCore.Core, currentSide) };
+                            }
+                            read = read with { Core = SoloOpening.Select(read.Core, currentSide) };
+                        }
+                        read = SoloOpening.Merge(completeCore, read);
+                    }
                     if (read.Core.Any(c => completeCore.Core.Any(previous => previous.Name == c.Name && previous.IsBanned != c.IsBanned))
                         || read.Additional.Any(c => completeCore.Additional.Any(previous => previous.Name == c.Name && previous.IsBanned != c.IsBanned)))
                     {
@@ -245,7 +302,7 @@ public sealed class BanScreenAnalyzer
                 AppLogger.Info("BanAnalyzer", $"Panel read after {scrolls} scroll(s): core={read.Core.Count}, additional={read.Additional.Count}, incompleteAdditional={read.HasIncompleteAdditionalRows}, needsScroll={read.NeedsScroll}");
                 diagnosticResult = new { Status = "本局信息读取中；包含滚动合并的盟约结果，截图对应最后一帧", Read = read, Scrolls = scrolls, UpScrolls = upScrolls };
                 if (!read.NeedsScroll) break;
-                scrollMessage = "附加盟约未完整显示。请向下滚动左侧盟约面板，确保最后一行图标和名称完整可见后，再点击“重新录入”。";
+                scrollMessage = "附加盟约未完整显示。请向下滚动左侧盟约面板，确保最后一行图标和名称完整可见后，再点击“录入开局”。";
                 if (!settled || scrolls == 3 || ScrollInformationPanelAsync is not { } scroll
                     || !await _informationDetector.IsOpeningScreenAsync(shot, imgWidth, imgHeight))
                 {
@@ -266,7 +323,7 @@ public sealed class BanScreenAnalyzer
                 UseScrolledFrame(next, HashShot(next), "ban-scroll");
                 read = await ReadPanelAsync();
                 if (captureRevision != CaptureRevisionProvider()) return false;
-                if (completeCore is null && HasCompleteCore(read)) completeCore = read;
+                if (completeCore is null && HasCompleteCore(read, imgWidth)) completeCore = read;
             }
             scrollMessage = null;
 
@@ -300,6 +357,11 @@ public sealed class BanScreenAnalyzer
                     : $"本次信息未完整读出（核心 {read.Core.Count}、附加 {read.Additional.Count}、未命名 {unnamed}），未替换现有结果；请保持页面完整可见后重试。");
                 return false;
             }
+            if (solo && read.Additional.Count != SoloOpening.RequiredAdditional(read.Core.Count))
+            {
+                AnalysisFailed?.Invoke("小盟约未读全，请向下滚动至末行后重新录入。");
+                return false;
+            }
             var enemy = await _enemyRecognizer.RecognizeAsync(shot, imgWidth, imgHeight);
             if (captureRevision != CaptureRevisionProvider()) return false;
             var hasEnemy = enemy is not null && enemy.BossName.Length > 0 && enemy.EnemyTypes.Count > 0;
@@ -311,12 +373,13 @@ public sealed class BanScreenAnalyzer
             var reducedSolo = read.CoreSlots == 8 && read.AdditionalSlots == 10
                 && read.Core.Count(c => c.IsBanned) == 4 && read.Additional.Count(c => c.IsBanned) == 2;
             var missing = new HashSet<string>(StringComparer.Ordinal);
-            if (reducedSolo)
+            if (reducedSolo || solo && read.Core.Count == 8)
             {
                 missing.UnionWith(_coreCovenantNames.Except(read.Core.Select(c => c.Name)));
                 missing.UnionWith(_additionalCovenantNames.Except(read.Additional.Select(c => c.Name)));
             }
-            var result = new BanScreenResult(read.Core, read.Additional, enemyFaction, missing);
+            var result = new BanScreenResult(read.Core, read.Additional, enemyFaction, missing)
+                { SelectedGroup = selectedGroup };
             if (!prepared && PrepareNewRunAsync is { } prepare)
             {
                 var bansChanged = _lastResult is not null
@@ -347,7 +410,7 @@ public sealed class BanScreenAnalyzer
             _lastEnemy = hasEnemy ? enemy : null;
             _scrollReminderShown = false;
             AnalysisCompleted?.Invoke(result);
-            if (showGameResult || !hasEnemy)
+            if (!solo && (showGameResult || !hasEnemy))
                 await ShowTimedGameOverlayMessageAsync(hasEnemy
                     ? "识别成功！鸿雪·卫戍助手祝您卫戍愉快！"
                     : "盟约已录入，敌人信息可重新截屏录入", 2000);
@@ -374,8 +437,8 @@ public sealed class BanScreenAnalyzer
         }
     }
 
-    private static bool HasCompleteCore(BanCovenantReadResult read) =>
-        read.SawCoreHeader && !read.HasIncompleteCoreRows && read.UnnamedCore.Count == 0
+    private static bool HasCompleteCore(BanCovenantReadResult read, int width) =>
+        (read.SawCoreHeader || SoloOpening.Grouped(read.Core, width)) && !read.HasIncompleteCoreRows && read.UnnamedCore.Count == 0
         && read.Core.Count >= 6 && (read.CoreSlots == 0 || read.Core.Count == read.CoreSlots)
         && read.Core.Select(c => c.Name).Distinct().Count() == read.Core.Count;
 

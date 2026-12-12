@@ -458,6 +458,8 @@ public partial class SidePanelWindow : Window
 
     internal void InitOperatorFilterSections(OperatorFilterSections sections) => OperatorView.RestoreFilterSections(sections);
 
+    private static bool UseUpstreamUpdater => false;
+
     public async Task StartUpdateCheckAsync()
     {
         await Task.Delay(3000);
@@ -483,9 +485,9 @@ public partial class SidePanelWindow : Window
             return;
         }
 
-        if (_updateService.IsDevBuild)
+        if (_updateService.IsDevBuild || !UseUpstreamUpdater)
         {
-            UpdateStatusText.Text = "当前为开发测试版（0.0.0），不检查自动更新";
+            UpdateStatusText.Text = "昆图斯策略助手使用独立版本，请通过新版本压缩包更新。";
             return;
         }
 

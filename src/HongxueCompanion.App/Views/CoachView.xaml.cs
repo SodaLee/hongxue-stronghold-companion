@@ -1,4 +1,4 @@
-// QuinCoach · 0.6 · 2026-12-13
+// QuinCoach · 0.7 · 2026-12-13
 using System.Windows;
 using System.Windows.Controls;
 using HongxueCompanion.Core.Coach;
@@ -286,8 +286,29 @@ public partial class CoachView : UserControl
         UpdateRanks();
     }
 
-    internal void SetRecorded(bool recorded)
+    internal void OpeningFailed(string message)
     {
+        if (_lastRound > 0) return;
+        SoloSummary.Text = message;
+        SoloSummary.Visibility = Visibility.Visible;
+    }
+
+    internal void SetRecorded(bool recorded, BanScreenResult? result = null)
+    {
+        SoloSummary.Text = "";
+        if (_coach is { } advisor && result is { SelectedGroup: not SoloSide.None })
+        {
+            string Line(SoloSide side)
+            {
+                var pick = advisor.GroupPick(result, side);
+                string label = side == SoloSide.Left ? "左组" : "右组";
+                return (side == result.SelectedGroup ? "已选" : "可选") + label + "  " +
+                    (pick.Viable ? pick.Label : "五条路线均受限");
+            }
+            var grey = string.Join("、", result.AdditionalCovenants.Where(c => c.IsBanned).Select(c => c.Name));
+            SoloSummary.Text = Line(SoloSide.Left) + "\n" + Line(SoloSide.Right) + "\n小盟约 " +
+                result.AdditionalCovenants.Count + " 项" + (grey.Length > 0 ? " · 禁用 " + grey : "");
+        }
         _recorded = recorded;
         UpdateRanks();
     }
@@ -295,6 +316,7 @@ public partial class CoachView : UserControl
     internal void NewRun()
     {
         _recorded = false;
+        SoloSummary.Text = "";
         edits.NewRun();
         history.Clear(); loaded=null; cursor=-1; ShowStep();
         _tracker.Reset();
@@ -496,8 +518,11 @@ public partial class CoachView : UserControl
         _lastAdvice=a;
         if (!preview && !reward && a.Offer is string offer)
             foreach(var card in shop) _alternatives[card.Name]=(offer,Environment.TickCount64);
+        SoloSummary.Visibility = round == 0 && SoloSummary.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (!selected.HasValue)
-            Opening.Text=(round==0?"开局推荐 · ":"按持有推断 · ")+fit.Label+"。可在上方锁定。";
+            Opening.Text = round == 0 && !_recorded && _ban.BannedCovenants.Count == 0 && _ban.BannedNames.Count == 0
+                ? "待录入开局，以下为无禁用预览。"
+                : (round == 0 ? "开局推荐 · " : "按持有推断 · ") + fit.Label + "。可在上方锁定。";
         bool changes=decisions.Passed.Count+decisions.Sold.Count+decisions.Keep.Count+decisions.OtherTargets.Count>0 || decisions.Stay;
         SkipButton.Visibility=!reward && (a.Offer!=null || a.Liquidate.Length>0 ||
             a.Cast!=null && (route is Route.Suzuran or Route.Siracusa or Route.Quintus) || a.WillLevel && a.Cast==null)

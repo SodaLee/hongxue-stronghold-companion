@@ -1,6 +1,4 @@
-using System.Drawing;
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
+// QuinCoach 0.7 · reuse captured BGR pixels for grid and selection checks.
 
 namespace HongxueCompanion.Core.Services;
 
@@ -290,32 +288,16 @@ public static class BanIconGrid
 /// </summary>
 public sealed class BanScreenPixels : IDisposable
 {
-    private readonly Bitmap _bitmap;
-    private readonly BitmapData _data;
-    private readonly byte[] _buffer;
+    private readonly BmpPixels _pixels;
+    public int Width => _pixels.Width;
+    public int Height => _pixels.Height;
+    private BanScreenPixels(BmpPixels pixels) => _pixels = pixels;
 
-    public int Width => _bitmap.Width;
-    public int Height => _bitmap.Height;
-
-    private BanScreenPixels(Bitmap bitmap, BitmapData data, byte[] buffer)
-    {
-        _bitmap = bitmap;
-        _data = data;
-        _buffer = buffer;
-    }
-
-    /// <summary>Decodes the PNG; returns <c>null</c> when the bytes are not a readable image.</summary>
-    public static BanScreenPixels? Load(byte[] png)
+    public static BanScreenPixels? Load(byte[] image)
     {
         try
         {
-            using var stream = new MemoryStream(png);
-            var bitmap = new Bitmap(stream);
-            var rect = new Rectangle(0, 0, bitmap.Width, bitmap.Height);
-            var data = bitmap.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-            var buffer = new byte[data.Stride * bitmap.Height];
-            Marshal.Copy(data.Scan0, buffer, 0, buffer.Length);
-            return new BanScreenPixels(bitmap, data, buffer);
+            return BmpPixels.TryRead(ImageBytes.ToBmp(image)) is { } pixels ? new(pixels) : null;
         }
         catch (Exception ex)
         {
@@ -326,14 +308,9 @@ public sealed class BanScreenPixels : IDisposable
 
     public int Luma(int x, int y)
     {
-        if (x < 0 || y < 0 || x >= _bitmap.Width || y >= _bitmap.Height)
-            return 0;
-
-        int offset = y * _data.Stride + x * 4;
-        int b = _buffer[offset];
-        int g = _buffer[offset + 1];
-        int r = _buffer[offset + 2];
-        return (r * 299 + g * 587 + b * 114) / 1000;
+        if ((uint)x >= Width || (uint)y >= Height) return 0;
+        int color = _pixels.Color(x, y);
+        return ((color >> 16) * 299 + ((color >> 8) & 255) * 587 + (color & 255) * 114) / 1000;
     }
 
     /// <summary>Fraction of green-dominant pixels in the given rectangle.</summary>
@@ -341,8 +318,8 @@ public sealed class BanScreenPixels : IDisposable
     {
         x0 = Math.Max(0, x0);
         y0 = Math.Max(0, y0);
-        x1 = Math.Min(_bitmap.Width, x1);
-        y1 = Math.Min(_bitmap.Height, y1);
+        x1 = Math.Min(Width, x1);
+        y1 = Math.Min(Height, y1);
         if (x1 <= x0 || y1 <= y0)
             return 0;
 
@@ -350,13 +327,10 @@ public sealed class BanScreenPixels : IDisposable
         int green = 0;
         for (int y = y0; y < y1; y++)
         {
-            int row = y * _data.Stride;
             for (int x = x0; x < x1; x++)
             {
-                int offset = row + x * 4;
-                int b = _buffer[offset];
-                int g = _buffer[offset + 1];
-                int r = _buffer[offset + 2];
+                int color = _pixels.Color(x, y);
+                int b = color & 255, g = (color >> 8) & 255, r = color >> 16;
                 total++;
                 if (g > 90 && g * 10 > r * 13 && g * 10 > b * 13)
                     green++;
@@ -366,15 +340,5 @@ public sealed class BanScreenPixels : IDisposable
         return total == 0 ? 0 : (double)green / total;
     }
 
-    public void Dispose()
-    {
-        try
-        {
-            _bitmap.UnlockBits(_data);
-        }
-        finally
-        {
-            _bitmap.Dispose();
-        }
-    }
+    public void Dispose() { } // Managed memory owned by the captured frame.
 }

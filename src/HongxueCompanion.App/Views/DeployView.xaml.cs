@@ -118,6 +118,8 @@ public partial class DeployView : UserControl
         _roster = new(null, null, []);
         _recommendationRoster = null;
         _frozenCandidates = null;
+        // Invalidate late field snapshots and the previous run's provisional copies.
+        _ownership.Clear(DateTimeOffset.UtcNow);
         _tracking!.StartNewRun();
         SetStatus(null);
         OnMapChanged();
@@ -1822,11 +1824,19 @@ public partial class DeployView : UserControl
     internal event Action<bool>? CoachInventoryChanged;
     internal void CorrectCoach(string name,int count,bool elite)
     {
-        if (!_operators.ContainsKey(name)) return;
-        int old=_state.CountOf(name);
-        SetManualCount(name,count);
-        _state.SetElite(name,count>0 && elite);
-        if (count<old) _liveScanner?.LimitLiveMembers(name,count);
+        CorrectCoachBatch([new(name,count,elite)]);
+    }
+
+    internal void CorrectCoachBatch(IReadOnlyList<Core.Coach.InventoryEntry> entries)
+    {
+        foreach(var (name,count,elite) in entries)
+        {
+            if (!_operators.ContainsKey(name)) continue;
+            int old=_state.CountOf(name);
+            SetManualCount(name,count);
+            _state.SetElite(name,count>0 && elite);
+            if (count<old) _liveScanner?.LimitLiveMembers(name,count);
+        }
         _tracking?.SyncDeployPool();
         SaveState();
         CoachInventoryChanged?.Invoke(false);

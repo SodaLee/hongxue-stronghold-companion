@@ -616,6 +616,8 @@ public partial class App : Application
         coach.PurchaseEnabled=()=>_ocrScanner.AutomaticPurchaseTracking;
         coach.Scanner=_ocrScanner; // QuinCoach 0.6 · per-cell review
         coach.Correction += deploy.CorrectCoach;
+        coach.BatchCorrection += deploy.CorrectCoachBatch;
+        coach.BeginSession(deployState);
         deploy.CoachInventoryChanged += coach.InventoryChanged;
         try { _ocrScanner.LayerReader=new Core.Coach.StackReader(dataDir,covenantInfos.Select(c=>c.Name)); }
         catch (Exception layerError) { AppLogger.Info("Coach","Layer model unavailable: "+layerError.Message); }
@@ -798,7 +800,7 @@ public partial class App : Application
             Dispatcher.Invoke(() => _overlay?.HideBanTimedMessageOverlay());
         };
 
-        _banScreenAnalyzer.PrepareNewRunAsync = async bansChanged =>
+        async Task BeginRunAsync(bool bansChanged)
         {
             if (!_ocrScanner.TryStartNewRun(bansChanged)) return;
             _ocrScanner.ResetTerminalLevel();
@@ -816,12 +818,17 @@ public partial class App : Application
                 sidePanel.PlannerVm.Strategy = PlannerStrategy.Other;
             });
             await _settingsManager.SaveTerminalLevelAsync(0);
-            AppLogger.Info("Run", bansChanged ? "Changed Ban set confirmed; progress reset for the new run"
+            AppLogger.Info("Run", bansChanged ? "New run confirmed; progress reset"
                 : "Opening confirmed; progress reset for the new run");
-        };
+        }
+        // A mid-game rescan can correct the Ban set without starting a new run.
+        _banScreenAnalyzer.PrepareNewRunAsync = changed =>
+            changed && _ocrScanner.CurrentEconomy?.Round > 0 ? Task.CompletedTask : BeginRunAsync(changed);
+        _banScreenAnalyzer.OpeningVerifiedAsync = () => BeginRunAsync(false);
+        _ocrScanner.GameplayRestartedAsync = () => BeginRunAsync(true);
 
         // Both entry points classify the same captured page before deciding whether to reset progress.
-        async Task<bool> RecordInformationAsync(bool showGameResult = true, bool manual = false)
+        async Task<bool> RecordInformationAsync(bool showGameResult = true, bool manual = false, bool opening = false)
         {
             if (!_informationScanGate.Wait(0)) return false;
             try
@@ -830,6 +837,7 @@ public partial class App : Application
                 var revision = connection.CaptureRevision;
                 string? notice = null;
                 recordScrollCover = message => notice ??= message;
+                if (opening) await BeginRunAsync(false);
                 var recorded = manual
                     ? await _ocrScanner.RecordInformationFromSceneAsync(
                         async () => (await CaptureInformationScreenAsync(0, true, message => notice = message)).Frame,
@@ -854,7 +862,7 @@ public partial class App : Application
             }
         }
         _ocrScanner.RecordStartupInformationAsync = () => RecordInformationAsync(showGameResult: false);
-        _ocrScanner.BanScreenDetected += async () => await RecordInformationAsync();
+        _ocrScanner.BanScreenDetected += async () => await RecordInformationAsync(opening: true);
         _ocrScanner.RegulationLevelChanged += () =>
             Dispatcher.Invoke(() => enemyVm.RegulationLevel = _ocrScanner.RegulationLevel);
         _ocrScanner.RoundEnemiesChanged += () => Dispatcher.Invoke(() =>

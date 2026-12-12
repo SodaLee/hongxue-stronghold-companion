@@ -468,6 +468,77 @@ for(int r=1;r<=15;r++)
     Check(t6.Tiers(5).Count==0,"no stale cross-round vote");
 }
 
+// Session boundaries and the same batch edits used by the roster buttons.
+{
+    var bag=new DeployPoolState { FieldCount=6 };
+    var inventory=new CoachInventory();
+    var ownership=new DeployOwnership(bag);
+    var positions=new Dictionary<string,bool>();
+    void ApplyRows(InventoryEntry[] rows)
+    {
+        foreach(var row in rows)
+        {
+            ownership.SetManualCount(row.Name,row.Count);
+            bag.SetElite(row.Name,row.Elite);
+            if(row.Count==0) positions.Remove(row.Name);
+        }
+    }
+    void EditRows(params InventoryEntry[] rows)
+    {
+        inventory.Remember(bag,rows,positions);
+        ApplyRows(rows);
+    }
+    InventoryEntry ReadRow()=>InventoryEntry.Read(bag,"截云");
+    var oldOffer=DateTimeOffset.UtcNow.AddMinutes(-1);
+    bag.SetCount("截云",2);
+    bag.SetElite("截云",true);
+    bag.FieldCopies["截云"]=1;
+    ownership.SetManualCount("拜松",2);
+    ownership.SetManualCount("拜松",1);
+    inventory.BeginSession(bag);
+    Check(bag.Owned.Count==0 && bag.FieldCopies.Count==0 && bag.ManualLimits.Count==0 &&
+        bag.Elite.Count==0 && bag.FieldCount==6 && inventory.SavedCount==2,"startup isolates saved roster");
+    Check(!ownership.CoachPurchase("截云",oldOffer,7,Guid.Empty).Changed,"stale receipt after new session");
+    ApplyRows(inventory.Resume(bag));
+    Check(ReadRow()==new InventoryEntry("截云",2,true) && bag.IsOwned("拜松") && inventory.SavedCount==0,"explicit resume");
+    positions["截云"]=true;
+    EditRows(ReadRow().Adjust(-1));
+    Check(ReadRow()==new InventoryEntry("截云",1,true),"remove one copy before elite");
+    var preEditOffer=DateTimeOffset.UtcNow;
+    EditRows(ReadRow().Adjust(-1));
+    Check(ReadRow()==new InventoryEntry("截云",0,false) && !positions.ContainsKey("截云"),"remove last copy");
+    LiveUnit[] seenAgain=[Unit("截云",1,0)];
+    var sighting=new FieldObservation(Guid.Empty,new SampleFrame(DateTimeOffset.UtcNow.AddSeconds(1),"",[]),
+        "map",1,seenAgain,[]){PersonalBoard=true};
+    ownership.Observe(new FieldOwnership(sighting,seenAgain));
+    Check(!ownership.CoachPurchase("截云",preEditOffer,1,Guid.Empty).Changed && !bag.IsOwned("截云"),"stale sightings cannot re-add");
+    ApplyRows(inventory.Undo(bag,positions));
+    Check(positions["截云"] && bag.IsElite("截云"),"undo restores position and elite");
+    ApplyRows(inventory.Undo(bag,positions));
+    Check(bag.CountOf("截云")==2 && !inventory.HasUndo,"undo restores second copy");
+    EditRows(new InventoryEntry("截云",0,false),new InventoryEntry("拜松",0,false));
+    Check(bag.Owned.Count==0,"clear whole roster");
+    ownership.CoachPurchase("截云",DateTimeOffset.UtcNow.AddSeconds(2),1,Guid.Empty);
+    ApplyRows(inventory.Undo(bag,positions));
+    Check(ReadRow()==new InventoryEntry("截云",1,false) && bag.IsOwned("拜松"),"undo respects subsequent purchase");
+    EditRows(ReadRow().Adjust(1));
+    EditRows(ReadRow().Adjust(1));
+    Check(ReadRow()==new InventoryEntry("截云",1,true),"plus merges three copies");
+    ApplyRows(inventory.Undo(bag,positions));
+    Check(ReadRow()==new InventoryEntry("截云",2,false),"undo manual merge");
+    inventory.NewRound();
+    Check(!inventory.HasUndo && bag.CountOf("截云")==2,"turn change retains holdings only");
+    inventory.BeginSession(bag);
+    inventory.NewRun();
+    Check(inventory.Resume(bag).Length==0,"no recovery across confirmed opening");
+    var opening=new InformationScreenState();
+    Check(!opening.Observe(true,false) && opening.Observe(true,false) && opening.TryStartNewRun(false)
+        && !opening.TryStartNewRun(false),"one reset before scrolling");
+    opening.Observe(false,true);
+    opening.Observe(false,true);
+    Check(!opening.Observe(true,false) && opening.Observe(true,false) && opening.TryStartNewRun(false),"same bans on next run");
+}
+
 foreach(string directory in args.Skip(1))
 {
     using var defs=JsonDocument.Parse(File.ReadAllText(Path.Combine(args[0],"covenants.json")));

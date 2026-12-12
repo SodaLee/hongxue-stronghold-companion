@@ -62,12 +62,46 @@
      <TextBlock x:Name="Formation" Style="{StaticResource Body}" Margin="0,5"/>
      <TextBlock x:Name="Layers" Style="{StaticResource Body}" Margin="0,4"/>
 
-     <TextBlock x:Name="Held" Style="{StaticResource Body}"/>
+     <WrapPanel Margin="0,4,0,2">
+      <TextBlock x:Name="HeldLabel" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+      <Button x:Name="UndoEdit" Content="撤销修改" Click="UndoCorrection" Style="{StaticResource SmallActionButton}" Tag="accent" Visibility="Collapsed" Margin="0,0,6,0"/>
+      <Button x:Name="ClearHeld" Content="清空持有" Click="ClearList" Style="{StaticResource SmallActionButton}" Visibility="Collapsed" ToolTip="清空助手名单，可撤销。不会记作卖出"/>
+      <Button x:Name="ResumeHeld" Content="接续上次持有" Click="ResumeList" Style="{StaticResource SmallActionButton}" Visibility="Collapsed" ToolTip="中途重启助手时，手动接续之前的名单"/>
+     </WrapPanel>
+     <ItemsControl x:Name="Held">
+      <ItemsControl.ItemsPanel>
+       <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+       <DataTemplate>
+        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="5" Margin="0,3,5,0">
+         <StackPanel Orientation="Horizontal">
+          <Button Content="{Binding Label}" Click="SelectHeld" Style="{StaticResource SmallActionButton}" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" Padding="6,0" BorderThickness="0" ToolTip="选中干员，修改位置或精锐状态"/>
+          <Button Content="+" Click="QuickAdd" Style="{StaticResource SmallActionButton}" Width="26" Height="27" FontSize="15" Padding="0" BorderThickness="0" ToolTip="{Binding AddLabel}" AutomationProperties.Name="{Binding AddLabel}"/>
+          <Button Content="−" Click="QuickRemove" Style="{StaticResource SmallActionButton}" Tag="danger" Width="30" Height="27" FontSize="17" Padding="0" BorderThickness="0" ToolTip="{Binding RemoveLabel}" AutomationProperties.Name="{Binding RemoveLabel}"/>
+         </StackPanel>
+        </Border>
+       </DataTemplate>
+      </ItemsControl.ItemTemplate>
+     </ItemsControl>
+     <DockPanel x:Name="ShopAddRow" Margin="0,5,0,0" Visibility="Collapsed">
+      <TextBlock Text="商店补记" Style="{StaticResource Caption}" Margin="0,3,5,0"/>
+      <ItemsControl x:Name="QuickShop">
+       <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+       </ItemsControl.ItemsPanel>
+       <ItemsControl.ItemTemplate>
+        <DataTemplate>
+         <Button Content="{Binding}" ContentStringFormat="+ {0}" Click="QuickAdd" Style="{StaticResource SmallActionButton}" Padding="6,0" Margin="0,0,4,3" ToolTip="已买但未记入时，点击补记一张"/>
+        </DataTemplate>
+       </ItemsControl.ItemTemplate>
+      </ItemsControl>
+     </DockPanel>
      <TextBlock x:Name="BoardText" Style="{StaticResource Caption}" Margin="0,4"/>
      <Button x:Name="ExitPreview" Content="退出推演，编辑实战名单" Click="ClearManual" Style="{StaticResource SmallActionButton}" Padding="7,3"/>
      <WrapPanel x:Name="EditControls" Margin="0,6,0,2">
       <TextBlock Text="姓名 " Style="{StaticResource Caption}" VerticalAlignment="Center"/>
-      <TextBox x:Name="Member" Width="100" MaxLength="35" VerticalContentAlignment="Center" ToolTip="输入完整姓名或从右侧选择"/>
+      <TextBox x:Name="Member" Width="100" MaxLength="35" VerticalContentAlignment="Center" KeyDown="AddFromKeyboard" ToolTip="输入完整姓名，按回车补记一张"/>
       <ComboBox x:Name="AllMembers" SelectionChanged="PickMember" Width="118" MaxDropDownHeight="280" Margin="4,0,0,0" ToolTip="全部干员"/>
       <Button Content="补录上场" Click="SetField" Style="{StaticResource SmallActionButton}" Margin="4,0,0,0" Padding="5,3"/>
       <Button Content="补录整备" Click="SetReserve" Style="{StaticResource SmallActionButton}" Margin="4,0,0,0" Padding="5,3"/>

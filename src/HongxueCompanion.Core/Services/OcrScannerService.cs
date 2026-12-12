@@ -193,6 +193,8 @@ public partial class OcrScannerService : IDisposable
     /// Fires once per entry; resets after the screen is left.
     /// </summary>
     public event Action? BanScreenDetected;
+    // A completed run can be followed directly by the next preparation board.
+    public Func<Task>? GameplayRestartedAsync {get;set;}
 
     /// <summary>
     /// Raised when the ban selection screen is no longer detected.
@@ -532,7 +534,8 @@ public partial class OcrScannerService : IDisposable
                             await EconomyReader.ReadPreparationAsync(screenshot, imgWidth, imgHeight)
                                 is not { IsPreparation: true, Round: not null }) return;
                         if (!IsCurrentCapture(connection, captureRevision) || RunRevision != runRevision) return;
-                        ResetEconomy();
+                        if (GameplayRestartedAsync is {} restart) await restart();
+                        else ResetEconomy();
                         runRevision = RunRevision;
                     }
                     else
@@ -1121,7 +1124,18 @@ public partial class OcrScannerService : IDisposable
         // A closed shop has no prices. Do not treat a false OCR round outside preparation as a new round.
         if (hudOnly && !read.IsPreparation) read = read with { Round = null, Mode = null };
         if (purchaseOnly) return (read, null, fullHud || verifyScene);
+        int? oldRound = CurrentEconomy?.Round;
         var result = PublishEconomyReading(read, connection, revision, captureRevision, fullHud);
+        // Both the result screen and the opening can be missed. Require the smoothed
+        // round to roll back AND the upgrade card to show level I in the same frame.
+        if (fullHud && oldRound >= 2 && result is { IsPreparation: true, Round: 1 } &&
+            CurrentEconomy?.Round == 1 && GameplayRestartedAsync is { } restart && TerminalReader is { } terminal &&
+            await terminal.ReadAsync(screenshot, width, height, ThemeProvider?.Invoke() ?? GameShopTheme.Terminal) == 1)
+        {
+            if (revision == RunRevision && IsCurrentCapture(connection, captureRevision) && !_pauseBanScreenDetection)
+                await restart();
+            return default;
+        }
         return (result, fullHud ? result?.Mode : null, result != null && (fullHud || verifyScene));
     }
 

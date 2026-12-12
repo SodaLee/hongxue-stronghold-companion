@@ -41,6 +41,8 @@ public sealed class BanScreenAnalyzer
     /// </summary>
     public event Action<BanScreenResult>? AnalysisCompleted;
     public event Action<string>? AnalysisFailed;
+    /// <summary>Start on a verified opening even if scrolling later fails to read all covenants.</summary>
+    public Func<Task>? OpeningVerifiedAsync { get; set; }
     /// <summary>Awaits progress preparation for a validated opening or a changed complete Ban set.</summary>
     public Func<bool, Task>? PrepareNewRunAsync { get; set; }
     public Func<Task<(byte[]? Frame, bool Settled)>>? ScrollInformationPanelAsync { get; set; }
@@ -135,10 +137,18 @@ public sealed class BanScreenAnalyzer
 
             var (rawWidth, rawHeight) = GetPngDimensions(shot);
             var shotHash = HashShot(shot);
+            bool prepared=false;
+            if (OpeningVerifiedAsync is {} opening && await _informationDetector.IsOpeningScreenAsync(shot,rawWidth,rawHeight))
+            {
+                if (captureRevision!=CaptureRevisionProvider()) return false;
+                await opening();
+                prepared=true;
+                if (captureRevision!=CaptureRevisionProvider()) return false;
+            }
             if (_lastResult is not null && shotHash == _lastShotHash && captureRevision == _lastCaptureRevision)
             {
                 AppLogger.Info("BanAnalyzer", "Identical screenshot, reusing the previous analysis");
-                if (PrepareNewRunAsync is { } cachedPrepare && await _informationDetector.IsOpeningScreenAsync(shot, rawWidth, rawHeight))
+                if (!prepared && PrepareNewRunAsync is { } cachedPrepare && await _informationDetector.IsOpeningScreenAsync(shot, rawWidth, rawHeight))
                 {
                     if (captureRevision != CaptureRevisionProvider()) return false;
                     await cachedPrepare(false);
@@ -307,7 +317,7 @@ public sealed class BanScreenAnalyzer
                 missing.UnionWith(_additionalCovenantNames.Except(read.Additional.Select(c => c.Name)));
             }
             var result = new BanScreenResult(read.Core, read.Additional, enemyFaction, missing);
-            if (PrepareNewRunAsync is { } prepare)
+            if (!prepared && PrepareNewRunAsync is { } prepare)
             {
                 var bansChanged = _lastResult is not null
                     && (!result.MissingCovenants.SetEquals(_lastResult.MissingCovenants)

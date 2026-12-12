@@ -140,20 +140,14 @@ public partial class CoachView : UserControl
             InventoryHint.Text="请先选中持有的干员，补记可输入完整姓名。";
             return;
         }
-        bool elite=_pool.IsElite(name);
-        int count=_pool.CountOf(name)+delta;
-        if (delta>0 && count-(elite?1:0)>=3) { count-=2; elite=true; _promotedUntil=Environment.TickCount64+20000; }
-        if (count==0) _locations.Remove(name);
-        if (delta==-1) _actions.Sale(name);
-        if (delta==1) _actions.Purchase(name,null);
-        _undoSales.RemoveAll(a=>a.Name==name);
-        _tracker.CancelSale();
-        _journal.ClearWitness();
-        Correction?.Invoke(name,count,delta==0?!elite:elite);
-        if(count==0) _tracker.Forget(name);
-        Record($"手动校正 {name} ×{count}",true);
-        InventoryHint.Text=$"已校正 {name} ×{count}，仅修改助手记录。";
-        Render();
+        var entry=InventoryEntry.Read(_pool,name).Adjust(delta);
+        if(delta==-1) _actions.Sale(name);
+        if(delta==1)
+        {
+            _actions.Purchase(name,null);
+            if(entry.Count<_pool.CountOf(name)) _promotedUntil=Environment.TickCount64+20000;
+        }
+        ApplyEdits([entry],$"已校正 {name} ×{entry.Count}",remember:delta!=-1);
     }
     internal void Reconcile(LiveRoster board,int? money,IReadOnlyList<ShopItem> offers)
     {
@@ -301,6 +295,7 @@ public partial class CoachView : UserControl
     internal void NewRun()
     {
         _recorded = false;
+        edits.NewRun();
         history.Clear(); loaded=null; cursor=-1; ShowStep();
         _tracker.Reset();
         _journal.Reset();
@@ -320,6 +315,7 @@ public partial class CoachView : UserControl
     private void ResetTurn()
     {
         _busy = true;
+        edits.NewRound();
         _actions=Decisions.Empty();
         _trial=Decisions.Empty();
         _undoSales.Clear();
@@ -528,8 +524,7 @@ public partial class CoachView : UserControl
         if (manual || Inv.Text.Length+Vision.Text.Length+Speed.Text.Length>0)
             Layers.Text+=(Inv.Text.Length>0?"  手动投资 "+Inv.Text:"")+(Vision.Text.Length>0?"  手动远见 "+Vision.Text:"")+
                 (Speed.Text.Length>0?"  手动迅捷 "+Speed.Text:"");
-        string Format(string n)=>n+(pool.IsElite(n)?"★":"")+(pool.CountOf(n)>1?"×"+pool.CountOf(n):"");
-        Held.Text=(simulate?"推演持有  ":"持有  ")+(pool.Owned.Count==0?"暂无记录":string.Join("、",pool.Owned.Select(Format)));
+        RenderInventory(pool,realShelf && !reward ? shop : [],simulate || replay);
         var currentBoard=live.Board?.Round==round ? live.Board : null;
         var seen=currentBoard?.Units.Where(u=>!u.NeedsReview && u.Name!=null &&
             (!pool.ManualLimits.ContainsKey(u.Name) || pool.IsOwned(u.Name))).ToArray()??[];

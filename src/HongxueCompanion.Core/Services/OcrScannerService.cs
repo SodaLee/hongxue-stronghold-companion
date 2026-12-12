@@ -18,7 +18,7 @@ public partial class OcrScannerService : IDisposable
     private readonly ShopReader _shopCheckReader;
     // QuinCoach 0.3: a fresh shelf heartbeat is independent of overlay changes.
     public event Action<IReadOnlyList<ShopItem>,bool,bool,long,int>? CoachShelf;
-    public event Action<int,IReadOnlyDictionary<string,int>,long,int>? CoachLayers;
+    public event Action<int,Coach.CovenantScan,long,int>? CoachLayers;
     public Coach.StackReader? LayerReader { get; set; }
     public HashSet<string> CoachEquipment {get;set;}=[];
     private readonly Dictionary<string,(long At,int Price)> _gearPrice=[];
@@ -47,7 +47,7 @@ public partial class OcrScannerService : IDisposable
     }
     private long _lastLayers;
     private int _layersBusy;
-    public event Action<LiveRoster,int?,long,int>? CoachBoard;
+    public event Action<LiveRoster,int?,IReadOnlyList<ShopItem>,long,int>? CoachBoard;
     private readonly IOcrEngine _ocrEngine;
     private readonly RegulationLevelReader _regulationReader;
     private readonly object _runLock = new();
@@ -945,7 +945,7 @@ public partial class OcrScannerService : IDisposable
             else if (!shopOccluded && !shopOpenThisScan)
                 lock (_runLock) _liveState?.HideShop(frameTick);
             if (fieldReadForStatus && !shopOccluded && !observedEnemyFrame)
-                CoachBoard?.Invoke(LiveRoster,coachWallet,captureRevision,runRevision);
+                CoachBoard?.Invoke(LiveRoster,coachWallet,shopOpenThisScan ? rawItems.ToArray() : [],captureRevision,runRevision);
             if (!shopOccluded && !observedEnemyFrame && LayerReader is { } reader && frameTick-_lastLayers>=1000 &&
                 (economy ?? CurrentEconomy) is { Round:int layerRound } && Pixels() is { } scene &&
                 Interlocked.Exchange(ref _layersBusy,1)==0)
@@ -955,7 +955,7 @@ public partial class OcrScannerService : IDisposable
                 {
                     try
                     {
-                        var layers=reader.Read(scene);
+                        var layers=reader.Scan(scene);
                         if (IsCurrentCapture(connection,captureRevision) && runRevision==RunRevision)
                             CoachLayers?.Invoke(layerRound,layers,captureRevision,runRevision);
                     }

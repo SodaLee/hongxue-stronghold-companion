@@ -532,6 +532,7 @@ public partial class OcrScannerService
                 _fieldObservations[^1].Frame.Time.ToUnixTimeSeconds() / 60 != frame.Time.ToUnixTimeSeconds() / 60;
             var observed = new FieldObservation(_fieldGame, frame, match.Map.Id, round, after.Units, after.Bought) {
                 PersonalBoard = declaredOwn || solo && freshMode, PersonalRoster = personal, RunRevision = run, CaptureRevision = revision, Connection = connection, BoardRevision = _boardRevision,
+                CoachPixels = CoachBoard!=null ? pixels : null, // QuinCoach 0.6
                 Readings = readings, UncertainSlots = readings.Where(p => p.Value.Decision == SlotReading.Uncertain && !_liveState.IsMarkedEmpty(p.Key)).Select(p => p.Key).ToArray()
             };
             changed |= _fieldObservations.Length > 0 && (!_fieldObservations[^1].UncertainSlots.SequenceEqual(observed.UncertainSlots) ||
@@ -562,7 +563,7 @@ public partial class OcrScannerService
         IReadOnlyList<ShopItem> cards, ShopEconomy? wallet, bool shopOpen, long tick, int run,
         GameConnectionService? connection, long revision, string? mode, bool freshMode, bool uncovered, bool observedPhase)
     {
-        if (uncovered && !observedPhase)
+        if ((uncovered || connection is { IsAdb:true }) && (!observedPhase || !freshMode))
         {
             // Funds-only and throttled HUD reads may carry the previous round.
             var hud = await EconomyReader!.ReadPreparationAsync(image, pixels.Width, pixels.Height);

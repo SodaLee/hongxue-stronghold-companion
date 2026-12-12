@@ -11,6 +11,9 @@ internal readonly record struct SlotReading(System.Drawing.Rectangle Bounds, str
 public sealed record FieldObservation(Guid Game, SampleFrame Frame, string Map, int Round,
     IReadOnlyList<LiveUnit> Units, IReadOnlyList<string> Bought)
 {
+    // QuinCoach 0.6: decoded frame, never exported by the replay.
+    internal BmpPixels? CoachPixels {get;init;}
+    public FieldSlot[] ScannedSlots=>Readings.Keys.ToArray();
     internal IReadOnlyDictionary<FieldSlot,SlotReading> Readings { get; init; } = new Dictionary<FieldSlot,SlotReading>();
     public FieldSlot[] UncertainSlots { get; init; } = [];
     public bool PersonalBoard { get; init; }

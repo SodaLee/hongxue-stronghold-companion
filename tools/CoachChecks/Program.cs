@@ -258,7 +258,7 @@ Check(donated.Steps.First().Contains("诗怀雅") && donated.Steps.All(step=>!st
     ledger.Reset();
     Check(Seen(1,3,false)==0 && Seen(500,4)==0 && Seen(800,4,false)==0 && Seen(1300,4,true,false)==0 && Seen(2000,4)==0,"transient missing or enemy");
     ledger.Reset();
-    Check(Seen(1,null,false)==0 && Seen(500,null)==0 && Seen(1200,null)==0 && Seen(1800,null)==0 && Seen(2300,null)==0 && Seen(3000,null)==1,"persistent single missing without funds");
+    Check(Seen(1,null,false)==0 && Seen(500,null)==0 && Seen(1200,null)==0 && Seen(1800,null)==0 && Seen(2300,null)==0 && Seen(3000,null)==0 && ledger.Missing.Contains("慕斯"),"lost without wallet stays pending");
     ledger.Reset();
     IReadOnlyList<RunTracker.Sold> Observe(long tick,int funds,params string[] names)=>ledger.ObserveSales(4,"m",funds,names,tick,sp,coach.SaleValue);
     Observe(1,2,"慕斯","渡桥"); Observe(401,3,"渡桥");
@@ -386,20 +386,135 @@ for(int r=1;r<=15;r++)
 }
 
 
-if (args.Length==2)
+// QuinCoach 0.6: replay transaction order independently of WPF event scheduling.
 {
-    using var reader=new StackReader(args[0],ops.SelectMany(o=>o.CoreCovenants.Concat(o.AdditionalCovenants)));
-    foreach(var path in Directory.GetFiles(args[1],"*.bmp"))
+    var timeline=new RunHistory();
+    var t6=new RunTracker(ops);
+    var bag=new DeployPoolState();
+    var ownership=new DeployOwnership(bag);
+    var origin=DateTimeOffset.FromUnixTimeMilliseconds(10_000);
+    LiveRoster At(int tick,params LiveUnit[] units)
+    {
+        var frame=new FieldObservation(Guid.Empty,new SampleFrame(origin.AddMilliseconds(tick),"",[]),"map",4,units,[]){PersonalBoard=true};
+        return new("map",4,units){Observations=[frame]};
+    }
+    var one=Unit("截云",0,-1);
+    var two=Unit("截云",1,-1);
+    var witness=new CoachPurchases();
+    var named=new ShopItem{Name="截云",Price=3,OcrRegion=(.1,.7,.08,.04)};
+    var kept=new ShopItem{Name="拜松",Price=3,OcrRegion=(.25,.7,.08,.04)};
+    Check(witness.Witness(At(1),[named,kept],8)==null &&
+        witness.Witness(At(400,one),[kept],5)==null && witness.Witness(At(400,one),[kept],5)==null &&
+        witness.Witness(At(800,one),[kept],5)?.Name=="截云","recover shop miss from stable bench and debit");
+    Check(witness.Credit(4,["截云"],false).Length==0 && witness.Credit(4,["截云"],true).Length==0 &&
+        witness.Total==1,"deduplicate late receipts from both sources");
+    witness.Reset();
+    witness.Witness(At(1),[named,kept],8);
+    witness.Witness(At(400,one),[kept],7);
+    Check(witness.Witness(At(800,one),[kept],7)==null && witness.Total==0,"wrong debit is not a purchase");
+    witness.Reset();
+    witness.Witness(At(1),[named,kept],8);
+    witness.Witness(At(400,one),[kept],5);
+    Check(witness.Witness(At(800),[kept],5)==null && witness.Total==0,"transient unit rejected");
+    var solo=At(100,one);
+    ownership.Observe(new(solo.Observations[0],solo.Units));
+    Check(ownership.CoachPurchase("截云",origin,4,Guid.Empty).Changed && bag.CountOf("截云")==1,"field before debit");
+    var pair=At(600,one,two);
+    ownership.Observe(new(pair.Observations[0],pair.Units));
+    ownership.CoachPurchase("截云",origin.AddMilliseconds(450),4,Guid.Empty);
+    Check(bag.CountOf("截云")==2 && !bag.FieldCopies.ContainsKey("截云"),"late second acknowledgement");
+    timeline.Record("买入",4,6,bag,pair,t6,new Dictionary<string,bool>());
+    Check(ownership.CoachPurchase("截云",origin.AddSeconds(2),4,Guid.Empty).Promoted &&
+        bag.CountOf("截云")==1 && bag.IsElite("截云"),"third purchase merges once");
+    timeline.Record("晋升",4,3,bag,solo,t6,new Dictionary<string,bool>());
+    Check(!timeline.Record("无变化",4,3,bag,solo,t6,new Dictionary<string,bool>()),"deduplicate frames");
+    var loaded6=RunHistory.Load(timeline.Export());
+    Check(loaded6.Length==2 && loaded6[0].State.Counts["截云"]==2 && loaded6[1].State.Counts["截云"]==1 &&
+        loaded6[1].State.Elite.Contains("截云") && loaded6[0].State.Cells[0].Reserve,"snapshot playback immutable");
+    Check(!timeline.Export().Contains("Image"),"no image data");
+    timeline.Clear();
+    Check(timeline.Entries.Count==0,"history cleared");
+    var stable6=new CoachRoster();
+    stable6.Display(At(10),bag);
+    stable6.Purchased("截云",3,origin.AddMilliseconds(50));
+    var blank=one with {Name=null,Final=false};
+    Check(stable6.Display(At(200,blank),bag)!.Units[0].Name=="截云","unique new bench from purchase");
+    Check(stable6.Display(At(300,one with {Manual=true,Name="慕斯"}),bag)!.Units[0].Name=="慕斯","manual wins");
+    stable6.Reset();stable6.Display(At(10),bag);stable6.Purchased("截云",3,origin);
+    Check(stable6.Display(At(200,blank,two with {Name=null,Final=false}),bag)!.Units.All(u=>u.Name==null),"ambiguous batch stays unknown");
+    t6.ObserveBoard(solo,2,bag,coach.SaleValue);
+    var moved=one with {Mark=one.Mark with { Slot=new(1,1) }};
+    Check(t6.ObserveBoard(At(350,moved),3,bag,coach.SaleValue).Count==0 &&
+        t6.BoardChanges.Any(a=>a.Contains("移动")) && t6.Missing.Count==0,"move is not sale");
+    var missing=At(550);
+    t6.ObserveBoard(missing,3,bag,coach.SaleValue);
+    Check(t6.Missing.Contains("截云"),"missing review");
+    t6.ObserveBoard(At(700,moved),3,bag,coach.SaleValue);
+    Check(t6.Missing.Count==0 && t6.BoardChanges.Any(a=>a.Contains("重新定位")),"recovered");
+    t6.ResetBoard();
+    t6.ObserveSales(4,"map",1,["截云"],100,bag,coach.SaleValue);
+    t6.ObserveSales(4,"map",2,[],300,bag,coach.SaleValue,new HashSet<string>{"截云"});
+    Check(t6.ObserveSales(4,"map",2,[],600,bag,coach.SaleValue,new HashSet<string>{"截云"}).Count==0,"visual veto");
+    var hud6=new CovenantScan(new(){{"精准",0}},new(){{"精准",2}});
+    t6.Update(4,hud6);
+    Check(t6.Value("精准")==null && t6.Tiers(4).Count==0,"wait for stable zero");
+    t6.Update(4,hud6);
+    Check(t6.Value("精准")==0 && t6.Tiers(4)["精准"]==2 && t6.Tiers(5).Count==0,"confirm zero & tier");
+    var now6=coach.Evaluate(Suzuran,Sample(6,4,"截云","折光") with {Live=new(){HudTiers=t6.Tiers(4)}});
+    Check(!now6.ShopImpact.Contains("开 2精准") && !now6.ShopImpact.Contains("开 3精准"),"HUD already activated");
+    t6.Update(4,new([],[],true));
+    Check(t6.Tiers(4).Count==0 && t6.Display(4).Contains("上次") && t6.Display(4).Contains("联防"),"blocked invalidates tier");
+    t6.Update(5,hud6);t6.Update(4,hud6);
+    Check(t6.Tiers(5).Count==0,"no stale cross-round vote");
+}
+
+foreach(string directory in args.Skip(1))
+{
+    using var defs=JsonDocument.Parse(File.ReadAllText(Path.Combine(args[0],"covenants.json")));
+    var labels=defs.RootElement.GetProperty("covenants").EnumerateArray().Select(c=>c.GetProperty("name").GetString()!);
+    using var reader=new StackReader(args[0],labels);
+    foreach(string id in new[]{"214358","214502"})
+    {
+        BmpPixels Part(string label)=>BmpPixels.TryRead(File.ReadAllBytes(Path.Combine(directory,id+"_"+label+".bmp")))!;
+        if(!File.Exists(Path.Combine(directory,id+"_before.bmp"))) continue;
+        var sig=new SlotSignature(Part("before"),Part("bought"),90,155,90);
+        Console.WriteLine(id+" "+sig.Check(Part("bought"))+" → "+sig.Check(Part("sold")));
+        Check(sig.Check(Part("bought"))==SlotEvidence.Present && sig.Check(Part("sold"))==SlotEvidence.Cleared,"sale images "+id);
+    }
+    foreach(var path in Directory.GetFiles(directory,"*.bmp").Where(f=>!Path.GetFileName(f).StartsWith("214")))
     {
         var pixels=BmpPixels.TryRead(File.ReadAllBytes(path))!;
-        var layers=reader.Read(pixels);
+        var scan=reader.Scan(pixels);
+        var layers=scan.Layers;
+        Console.WriteLine("tiers "+string.Join(",",scan.Tiers)+" blocked="+scan.Blocked);
         switch(Path.GetFileName(path))
         {
-            case "ursus-round9-information-hud.bmp" or "hud960.bmp" or "hud1600.bmp" or "hud1920.bmp" or "hud2000.bmp":
+            case "140.bmp":
+                Check(layers.Count==2 && layers["聚合"]==2 && layers["突袭"]==0 && scan.Tiers.Count==0,"GXYY early HUD");break;
+            case "500.bmp":
+                Check(layers.Count==6 && layers["奇迹"]==3 && layers["精准"]==0 && layers["灵巧"]==0 &&
+                    layers["聚合"]==2 && layers["远见"]==0 && layers["突袭"]==0 && scan.Tiers.Count==3 &&
+                    scan.Tiers["奇迹"]==1 && scan.Tiers["精准"]==1 && scan.Tiers["灵巧"]==1,"GXYY three active");break;
+            case "1200.bmp":
+                Check(layers.Count==6 && layers["灵巧"]==8 && layers["精准"]==2 && layers["炎"]==8 &&
+                    layers["坚守"]==1 && layers["不屈"]==1 && layers["奇迹"]==0 && scan.Tiers.Count==2 &&
+                    scan.Tiers["灵巧"]==1 && scan.Tiers["精准"]==1,"GXYY dim rings");break;
+            case "1222.bmp":
+                Check(layers.Count==5 && layers["奇迹"]==48 && layers["灵巧"]==45 && layers["精准"]==41 &&
+                    layers["聚合"]==18 && layers["远见"]==12 && scan.Tiers["精准"]==2 && scan.Tiers["灵巧"]==2 &&
+                    scan.Tiers["聚合"]==1 && scan.Tiers["奇迹"]==1,"GXYY two-digit HUD");break;
+            case "550.bmp" or "1785.bmp" or "2015.bmp":
+                Check(scan.Blocked && layers.Count==0 && scan.Tiers.Count==0,"GXYY cooperative defense");break;
+            case "ursus-round9-information-hud.bmp":
+                Check(layers["不屈"]==4 && scan.Tiers["灵巧"]==1,"dim gray ring and tier");
+                goto case "hud960.bmp";
+            case "hud960.bmp":
+            case "hud1600.bmp" or "hud1920.bmp" or "hud2000.bmp":
                 Check(layers.GetValueOrDefault("坚守")==23 && layers.GetValueOrDefault("迅捷")==15 &&
                     layers.GetValueOrDefault("灵巧")==12 && layers.GetValueOrDefault("谢拉格")==10,"HUD round 9"); break;
             case "palace-round4-expanded-board.bmp":
-                Check(layers.GetValueOrDefault("坚守")==2 && layers.GetValueOrDefault("谢拉格")==1,"HUD round 4"); break;
+                Check(layers.GetValueOrDefault("坚守")==2 && layers.GetValueOrDefault("谢拉格")==1 &&
+                    layers["萨尔贡"]==0 && layers["不屈"]==1,"HUD round 4"); break;
             case "palace-round1-enemy-panel.bmp" or "shop-closure-round1-1600x1024.bmp":
                 Check(layers.Count==0,"no stacks on hidden HUD"); break;
         }

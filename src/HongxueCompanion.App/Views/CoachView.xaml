@@ -1,4 +1,4 @@
-<!-- QuinCoach · 2026-12-12 -->
+<!-- QuinCoach · 0.6 · 2026-12-13 -->
 <UserControl x:Class="HongxueCompanion.App.Views.CoachView"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
@@ -76,6 +76,19 @@
       <Button Content="补记 +1" Click="AddOne" Style="{StaticResource SmallActionButton}" Margin="4,0,0,0" Padding="5,3"/>
       <Button Content="切换精锐" Click="ToggleElite" Style="{StaticResource SmallActionButton}" Margin="4,0,0,0" Padding="5,3"/>
      </WrapPanel>
+     <TextBlock x:Name="MissingHint" Style="{StaticResource Caption}"/>
+     <Expander x:Name="CellPanel" Header="逐格核对 · 上场与整备" Expanded="OpenCells" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,5">
+      <StackPanel>
+       <ComboBox x:Name="SlotPicker" SelectionChanged="PickCell" MaxDropDownHeight="300"/>
+       <WrapPanel>
+       <ComboBox x:Name="Candidate" SelectionChanged="SelectCandidate" Width="108" Margin="0,2,4,2"/>
+       <Button Content="候选" Click="Candidates" Style="{StaticResource SmallActionButton}" Padding="6,3" Margin="0,2,4,2"/>
+       <Button Content="确认身份" Click="ConfirmCell" Style="{StaticResource SmallActionButton}" Padding="6,3" Margin="0,2,4,2"/>
+       <Button Content="标为空格" Click="EmptyCell" Style="{StaticResource SmallActionButton}" Padding="6,3" Margin="0,2,4,2"/>
+       </WrapPanel>
+       <TextBlock x:Name="CellHint" Style="{StaticResource Caption}"/>
+      </StackPanel>
+     </Expander>
      <Button x:Name="UndoButton" Click="UndoSale" Content="撤销售出推断" Style="{StaticResource SmallActionButton}" HorizontalAlignment="Left" Padding="6,4" Margin="0,3"/>
      <TextBlock x:Name="InventoryHint" Style="{StaticResource Caption}"/>
      <TextBlock x:Name="Direction" Style="{StaticResource Body}" Margin="0,6,0,0"/>
@@ -92,6 +105,19 @@
        <TextBlock x:Name="Sell" Style="{StaticResource Body}"/>
        <TextBlock x:Name="Targets" Style="{StaticResource Body}"/>
        <TextBlock x:Name="Compare" Style="{StaticResource Body}"/>
+      </StackPanel>
+     </Expander>
+     <Expander Header="对局回放 · 仅查看记录" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,5">
+      <StackPanel>
+       <TextBlock x:Name="ReplayText" Style="{StaticResource Body}" Text="等待本局记录。"/>
+       <WrapPanel>
+       <Button Content="上一步" Click="Previous" Style="{StaticResource SmallActionButton}" Padding="6,3" Margin="0,2,4,2"/>
+       <Button Content="下一步" Click="Forward" Style="{StaticResource SmallActionButton}" Padding="6,3" Margin="0,2,4,2"/>
+       <Button Content="跟随本局" Click="FollowNow" Style="{StaticResource SmallActionButton}" Padding="6,3" Margin="0,2,4,2"/>
+       <Button Content="导出本局" Click="ExportRun" Style="{StaticResource SmallActionButton}" Padding="6,3" Margin="0,2,4,2"/>
+       <Button Content="打开记录" Click="ImportRun" Style="{StaticResource SmallActionButton}" Padding="6,3" Margin="0,2,4,2"/>
+       </WrapPanel>
+       <TextBlock Text="只回看事件和阵容，不改实时建议。新局开始前可导出 JSON，记录不含截图。" Style="{StaticResource Caption}"/>
       </StackPanel>
      </Expander>
      <Expander Header="开局排名" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,6">

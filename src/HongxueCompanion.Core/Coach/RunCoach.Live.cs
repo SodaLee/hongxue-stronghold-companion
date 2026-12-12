@@ -11,6 +11,7 @@ public sealed record LiveInputs(int? Investment = null, int? Vision = null, int?
     IReadOnlyDictionary<string,int>? Stacks=null, Decisions? Actions=null,
     IReadOnlyDictionary<string,string>? GearPairs=null, IReadOnlyDictionary<string,bool>? Locations=null)
 {
+    public IReadOnlyDictionary<string,int>? HudTiers {get;init;}
     public int ConfirmedHires {get;init;}
 }
 
@@ -54,8 +55,18 @@ public sealed partial class RunCoach
             .Concat(jobs.TryGetValue(n,out var job) ? new[]{job} : []).Distinct();
         bool Enabled(string b) => Count(b)>=(b=="投资人" || c._ops.Values.Any(o=>o.CoreCovenants.Contains(b)) ? 3 :
             b is "独行" or "调和" ? 1 : 2);
-        public int Count(string b) => c._ban.IsCovenantBanned(b) ? 0 :
-            (b is "远见" or "投资人" or "奇迹" ? hand : field).Count(n=>Has(n,b));
+        public int Count(string b)
+        {
+            if (c._ban.IsCovenantBanned(b)) return 0;
+            int count=(b is "远见" or "投资人" or "奇迹" ? hand : field).Count(n=>Has(n,b));
+            // A visible tier establishes a lower bound. Never invent a specific operator.
+            int tier=x.HudTiers?.GetValueOrDefault(b)??0;
+            if (tier==0) return count;
+            int minimum=b=="投资人" || c._ops.Values.Any(o=>o.CoreCovenants.Contains(b)) ? 3 :
+                b is "独行" or "调和" ? 1 : 2;
+            if (tier>=2 && Third.Contains(b)) minimum=3;
+            return Math.Max(count,minimum);
+        }
         public IEnumerable<string> Owned => hand;
         public bool BeforeShop(string n) => Bell && !t.Used && TinFirst && n is "忍冬" or "黍" or "仇白" or "诗怀雅" or "截云" or "拜松" or "拉普兰德";
         public bool Protect(string n) => jobs.ContainsKey(n) || BoardKnown && On(n);

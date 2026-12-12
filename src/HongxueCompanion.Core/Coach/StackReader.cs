@@ -1,4 +1,4 @@
-// QuinCoach 0.3 · local HUD recognition. No screenshots leave the scanner.
+// QuinCoach 0.6 · local HUD recognition. No screenshots leave the scanner.
 using HongxueCompanion.Core.Services;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
@@ -10,11 +10,13 @@ public sealed class StackReader : IDisposable
     private readonly InferenceSession model;
     private readonly string[] keys;
     private readonly HashSet<string> names;
+    private readonly CovenantDigits digits;
     private bool disposed;
 
     public StackReader(string data,IEnumerable<string> bonds)
     {
         string dir=Path.Combine(data,"model","ocr");
+        digits=new(data);
         names=bonds.ToHashSet();
         keys=["",..File.ReadAllLines(Path.Combine(dir,"keys.txt"))," "];
         using var options=new SessionOptions { IntraOpNumThreads=2, InterOpNumThreads=1 };
@@ -60,26 +62,68 @@ public sealed class StackReader : IDisposable
         return selected;
     }
 
-    public Dictionary<string,int> Read(BmpPixels p)
+    public Dictionary<string,int> Read(BmpPixels p)=>Scan(p).Layers;
+    public CovenantScan Scan(BmpPixels p)
     {
         lock(model)
         {
-            Dictionary<string,int> result=[];
-            if (disposed) return result;
+            CovenantScan result=new([],[]);
+            if (disposed || p.Width<480 || p.Height<320) return result;
+            var grid=CovenantDigits.Grid(p);
+            double scale=grid.Count>0 ? grid[0].Scale : p.Height/1080d;
+            var notice=Decode([(p.Width/2+(int)(25*scale),scale)],103,137,220)[0];
+            if (notice.Contains("禁用") || notice.Contains("叠加") || notice.Contains("层数"))
+                return new([],[],true);
+            if (grid.Count>0)
+            {
+                var labels=Decode(grid,160,187,103);
+                string[]? tight=null,fallback=null;
+                int recognized=0;
+                for(int i=0;i<grid.Count;i++)
+                {
+                    var key=Name(labels[i])??Name((tight??=Decode(grid,160,178,95))[i]);
+                    if (key==null) continue;
+                    var (x,s)=grid[i];
+                    if(CovenantDigits.Tier(p,x,s) is int t) result.Tiers.TryAdd(key,t);
+                    if (HasNumber(key))
+                    {
+                        var v=digits.Read(p,x,s)??Number((fallback??=Decode(grid,132,155,60))[i]);
+                        if (v.HasValue) result.Layers.TryAdd(key,v.Value);
+                        else continue;
+                    }
+                    recognized++;
+                }
+                if (recognized==grid.Count && grid.Count>=3) return result;
+            }
+            // Preserve the existing independent grayscale path for pale rings and partial grids.
             var points=Centers(p);
             if (points.Count==0) return result;
-            var labels=Decode(111,131,76);
-            var values=Decode(97,114,44);
+            var grayLabels=Decode(points,111,131,76);
+            var values=Decode(points,97,114,44);
+            // Dim rings can contribute a leading arc to OCR. Retry a smaller region.
+            var tightNames=grid.Count==0 ? Decode(points,112,131,68) : null;
+            var tightNumbers=grid.Count==0 ? Decode(points,101,115,32) : null;
             for(int i=0;i<points.Count;i++)
             {
-                string key=labels[i].Replace("不届","不屈").Replace("叙拉占","叙拉古");
-                if (names.Contains(key) && values[i].Length is >=1 and <=4 &&
-                    values[i].All(char.IsAsciiDigit) && int.TryParse(values[i],out var n))
-                    result.TryAdd(key,n);
+                var key=Name(grayLabels[i])??Name(tightNames?[i]??"");
+                if(key==null) continue;
+                var (x,s)=points[i];
+                var number=Number(values[i])??digits.Read(p,x,s*20/27)??Number(tightNumbers?[i]??"");
+                if (number.HasValue && HasNumber(key)) result.Layers.TryAdd(key,number.Value);
+                if (!grid.Any(g=>Math.Abs(g.X-x)<32*g.Scale) && CovenantDigits.Tier(p,x,s*20/27) is int t)
+                    result.Tiers.TryAdd(key,t);
             }
             return result;
 
-            string[] Decode(int top,int bottom,int width)
+            static bool HasNumber(string key)=>key is not ("绝技" or "协防干员" or "独行" or "调和");
+            string? Name(string raw)
+            {
+                var key=raw.Replace("不届","不屈").Replace("叙拉占","叙拉古");
+                return names.Contains(key) ? key : null;
+            }
+            static int? Number(string value)=>value.Length is >=1 and <=4 && value.All(char.IsAsciiDigit)
+                && int.TryParse(value,out var n) ? n : null;
+            string[] Decode(List<(int X,double Scale)> points,int top,int bottom,int width)
             {
                 int w=width*48/(bottom-top);
                 var input=new DenseTensor<float>(new[]{points.Count,3,48,w});
@@ -91,6 +135,7 @@ public sealed class StackReader : IDisposable
                     {
                         double a=cx+((x+.5)/w-.5)*width*s-.5,b=(top+(y+.5)*(bottom-top)/48)*s-.5;
                         int u=(int)a,v=(int)b;
+                        if (u<0 || v<0 || u>=p.Width-1 || v>=p.Height-1) continue;
                         double fx=a-u,fy=b-v;
                         int c00=p.Color(u,v),c01=p.Color(u,v+1),c10=p.Color(u+1,v),c11=p.Color(u+1,v+1);
                         for(int ch=0;ch<3;ch++)

@@ -1,4 +1,4 @@
-// QuinCoach · 2026-12-12
+// QuinCoach · 0.6 · 2026-12-13
 using System.Windows;
 using System.Windows.Controls;
 using HongxueCompanion.Core.Coach;
@@ -27,10 +27,12 @@ public partial class CoachView : UserControl
     internal event Action<IReadOnlyList<string>,DateTimeOffset?,int?>? Purchases;
     internal void ConfirmShop(IReadOnlyList<string> names,DateTimeOffset? at,int? round)
     {
+        if(round.HasValue && _lastRound.HasValue && round<_lastRound) return;
         var unique=_journal.Credit(round,names.Where(_names.Contains),false);
         var all=unique.Concat(names.Where(_gear.Contains)).ToArray();
         if (all.Length==0) return;
         Purchases?.Invoke(all,at,round);
+        if(all.Length>unique.Length) Record("购入装备 "+string.Join("、",all.Where(_gear.Contains)),true);
         Bought(unique,round);
     }
     private void ConfirmBoard(LiveRoster board)
@@ -47,6 +49,7 @@ public partial class CoachView : UserControl
         if (round.HasValue && _lastRound.HasValue && round!=_lastRound) return;
         foreach(var name in names.Where(_names.Contains))
         {
+            _stable.Purchased(name,hireTiers.GetValueOrDefault(name),DateTimeOffset.UtcNow);
             var prior=_alternatives.GetValueOrDefault(name);
             _actions.Purchase(name,Environment.TickCount64-prior.At<=5500?prior.Preferred:null);
             _undoSales.RemoveAll(a=>a.Name==name);
@@ -55,6 +58,7 @@ public partial class CoachView : UserControl
         {
             InventoryHint.Text="本轮购入  "+string.Join("、",names.Select(n=>n+" ×"+_pool.CountOf(n)));
             _alternatives.Clear();
+            Record(InventoryHint.Text,true);
         }
         Render();
     }
@@ -90,6 +94,7 @@ public partial class CoachView : UserControl
         }
         _undoSales.Clear();
         _tracker.CancelSale();
+        Record("撤销售出推断",true);
         InventoryHint.Text="已撤销上次售出推断。";
         Render();
     }
@@ -113,6 +118,7 @@ public partial class CoachView : UserControl
     private void RestoreBoard(object sender,RoutedEventArgs e)
     {
         _locations.Clear();
+        Record("恢复位置识别");
         InventoryHint.Text="已恢复自动判断上场名单。";
         Render();
     }
@@ -122,6 +128,7 @@ public partial class CoachView : UserControl
         if (!_names.Contains(name)) { InventoryHint.Text="请从全部干员中选择或填写完整姓名。";return; }
         if (!_pool.IsOwned(name)) Correct(1);
         _locations[name]=deployed;
+        Record(name+(deployed?" 手动上场":" 手动整备"));
         InventoryHint.Text=name+(deployed?"已计入上场":"已计入整备区")+"，本轮优先使用校正。";
         Render();
     }
@@ -141,23 +148,45 @@ public partial class CoachView : UserControl
         if (delta==1) _actions.Purchase(name,null);
         _undoSales.RemoveAll(a=>a.Name==name);
         _tracker.CancelSale();
+        _journal.ClearWitness();
         Correction?.Invoke(name,count,delta==0?!elite:elite);
+        if(count==0) _tracker.Forget(name);
+        Record($"手动校正 {name} ×{count}",true);
         InventoryHint.Text=$"已校正 {name} ×{count}，仅修改助手记录。";
         Render();
     }
-    internal void Reconcile(LiveRoster board,int? money)
+    internal void Reconcile(LiveRoster board,int? money,IReadOnlyList<ShopItem> offers)
     {
+        if (_lastRound!=null && board.Round!=_lastRound) return;
+        if (board.Observations.LastOrDefault() is not {PersonalBoard:true} observed ||
+            observed.Round!=board.Round || observed.Map!=board.Map ||
+            raw?.Observations.LastOrDefault()?.Frame.Time>observed.Frame.Time) return;
+        ConfirmBoard(board);
+        if(PurchaseEnabled() && _journal.Witness(board,offers,money) is {} proof && _names.Contains(proof.Name))
+        {
+            Purchases?.Invoke([proof.Name],proof.At,board.Round);
+            Bought([proof.Name],board.Round);
+            InventoryHint.Text+=" · 商店与新增整备格复核";
+        }
         var displayed=_stable.Display(board,_pool);
         if (displayed!=null)
         {
             bool different=_board==null || !_board.Units.Select(u=>(u.Id,u.Name,u.Mark.Slot,u.NeedsReview))
                 .SequenceEqual(displayed.Units.Select(u=>(u.Id,u.Name,u.Mark.Slot,u.NeedsReview)));
+            raw=board;
             _board=displayed;
-            ConfirmBoard(board);
+            RefreshSlots();
             if (different) Render();
         }
         var sales=_tracker.ObserveBoard(board,money,_pool,_coach!.SaleValue);
-        if (sales.Count==0) return;
+        string changes=string.Join("、",_tracker.BoardChanges.Where(n=>sales.All(s=>!n.StartsWith("待核对 "+s.Name+" "))));
+        if(changes.Length>0 || sales.Count==0)
+            Record(changes.Length>0?changes:"棋盘与余额",changes.Length>0,money);
+        if (sales.Count==0)
+        {
+            if(changes.Length>0) Render();
+            return;
+        }
         _board=board;
         _undoSales.Clear();
         foreach(var sold in sales)
@@ -169,27 +198,37 @@ public partial class CoachView : UserControl
             _actions.Sale(sold.Name);
             Correction?.Invoke(sold.Name,after,false);
         }
-        InventoryHint.Text="推断已卖 "+string.Join("、",sales.Select(a=>a.Name+" ×"+a.Count));
+        InventoryHint.Text="推断已卖 "+string.Join("、",sales.Select(a=>a.Name+" ×"+a.Count))+" · "+_tracker.SaleProof;
+        Record(InventoryHint.Text,true,money);
         Render();
     }
     internal void InventoryChanged(bool promoted)
     {
-        if (promoted) _tracker.CancelSale();
+        if (promoted)
+        {
+            _tracker.ResetBoard();
+            Record("三合一晋升 · "+string.Join("、",_pool.Owned.Where(_pool.IsElite)),true);
+        }
         if (promoted) _promotedUntil=Environment.TickCount64+20000;
         if (promoted && !_tracker.Reward(_tracking.TerminalLevel,_shop,true,_free)) _shop=[];
         Render();
     }
-    internal void UpdateLayers(int round,IReadOnlyDictionary<string,int> counts)
+    internal void UpdateLayers(int round,CovenantScan counts)
     {
         if (_lastRound.HasValue && round!=_lastRound) return;
-        _tracker.Read(round,counts);
+        _tracker.Update(round,counts);
+        Record(counts.Blocked?"联防暂停":"盟约更新");
         Render();
     }
     private Dictionary<string,string> _jobMap = [];
     internal void SetBoard(LiveRoster board)
     {
-        _board=_stable.Display(board,_pool);
-        if (_board!=null) ConfirmBoard(board);
+        if(board.Round!=null && _lastRound!=null && board.Round!=_lastRound) return;
+        ConfirmBoard(board);
+        var shown=_stable.Display(board,_pool);
+        raw=shown==null?null:board;
+        if(shown!=null) _board=shown;
+        RefreshSlots();
         Render();
     }
     private RunCoach? _coach;
@@ -225,6 +264,7 @@ public partial class CoachView : UserControl
         _tracking = tracking;
         _names = ops.Where(x=> !x.IsRotatedOut && !x.IsCustom && x.RequiredStrategyId.Length == 0)
             .Select(x=>x.Name).ToHashSet();
+        foreach(var op in ops.Where(o=>_names.Contains(o.Name))) hireTiers[op.Name]=op.Tier;
         _tracker=new(ops);
         _gear=equipment.Select(g=>g.Name).ToHashSet();
         AllMembers.ItemsSource=new[]{"全部干员"}.Concat(_names.OrderBy(n=>n,StringComparer.CurrentCulture)).ToArray();
@@ -261,6 +301,7 @@ public partial class CoachView : UserControl
     internal void NewRun()
     {
         _recorded = false;
+        history.Clear(); loaded=null; cursor=-1; ShowStep();
         _tracker.Reset();
         _journal.Reset();
         _stable.Reset();
@@ -283,8 +324,11 @@ public partial class CoachView : UserControl
         _trial=Decisions.Empty();
         _undoSales.Clear();
         _alternatives.Clear();
-        _tracker.CancelSale();
+        _tracker.ResetBoard();
+        _stable.Reset();
+        raw=null; _board=null;
         InventoryHint.Text="";
+        RefreshSlots();
         _locations.Clear();
         _journal.Credit(_lastRound,[],false);
         _expiry.Stop();
@@ -437,7 +481,9 @@ public partial class CoachView : UserControl
             Read(Vision,Discount.SelectedIndex>0?null:Auto("远见"),0,9999,"远见"),
             Read(Speed,stacks.TryGetValue("迅捷",out int swift)?swift:null,0,9999,"迅捷"),Read(Recruits,null,0,999,"获得数"),Read(Free,null,0,99,"免费刷新")??0,
             Read(Archetto,null,0,999,"开技"),Read(Pepe,null,0,999,"触发"),elites,jobs,
-            simulate || replay ? null : _board,Read(Rolls,null,0,999,"总刷新数"),stacks,decisions,pairs,simulate || replay ? null : _locations) { ConfirmedHires=simulate || replay ? 0 : _journal.Total };
+            simulate || replay ? null : _board,Read(Rolls,null,0,999,"总刷新数"),stacks,decisions,pairs,simulate || replay ? null : _locations) {
+                HudTiers=simulate || replay || _locations.Count>0 || jobs.Count>0 ? null : _tracker.Tiers(round),
+                ConfirmedHires=simulate || replay ? 0 : _journal.Total };
         var t = new Turn(round,level,money,cost,pool,shop,Used.IsChecked == true,Refresh.SelectedIndex,
             Pressure.IsChecked == true,reward,!replay && Level.Text.Length == 0 && hud?.UpgradeMaxed == true,
             Hundred.IsChecked == true,Discount.SelectedIndex,FocusBox.SelectedIndex > 0 ? FocusBox.SelectedItem as string : null,live);
@@ -513,6 +559,11 @@ public partial class CoachView : UserControl
         Compare.Text=a.Comparison;
         if (simulate) InventoryHint.Text="当前手动推演，清除校正后恢复实时持有。";
         else if (InventoryHint.Text.StartsWith("当前手动推演")) InventoryHint.Text="";
+        var lost=_tracker.Missing.Where(pool.IsOwned).ToArray();
+        int uncertain=raw?.Units.Count(u=>u.Name==null || u.NeedsReview)??0;
+        MissingHint.Text=simulate || replay ? "" : (lost.Length==0?"":"待核对  "+string.Join("、",lost)+" · 暂保留持有  ")+
+            (uncertain==0?"":$"{uncertain} 格身份待确认");
+        CellPanel.IsEnabled=!simulate && !replay;
         Member.IsEnabled=!simulate && !replay;
         EditControls.IsEnabled=!simulate && !replay;
         ExitPreview.Visibility=simulate || replay ? Visibility.Visible : Visibility.Collapsed;

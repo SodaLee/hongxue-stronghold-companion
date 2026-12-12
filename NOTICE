@@ -93,3 +93,12 @@ https://github.com/bingyunhe/hongxue-stronghold-companion
 Adds five strategy guides, run-specific advice, a sidebar view, separate
 settings and an offline scenario runner. Quintus priorities are adapted
 from the project's 昆图斯阵容速查 1.0.1 成长优化版. See docs/QuinCoach.md.
+
+QuinCoach 0.6 · 2026-12-13. Blue-ring localization, digit comparison and
+tier detection in CovenantDigits.cs and StackReader.cs adapted for the
+Hongxue pixel buffer from LBEILC/StrongholdAssistant, CovenantBarReader.cs
+(Apache-2.0, https://github.com/LBEILC/StrongholdAssistant).
+Modifications copyright (c) 2026 StrongholdAssistant contributors.
+The unmodified data/covenant_bar_digits.json contains game glyph samples
+from the same project's ASSETS.md. Game artwork and glyphs belong to
+Hypergryph, separate from the software license.

@@ -614,6 +614,7 @@ public partial class App : Application
         sidePanel.TrackingView.TrackingPageList.SelectedIndex=3;
         coach.ScanRequested += () => _ = RecordInformationAsync(manual:true);
         coach.PurchaseEnabled=()=>_ocrScanner.AutomaticPurchaseTracking;
+        coach.Scanner=_ocrScanner; // QuinCoach 0.6 · per-cell review
         coach.Correction += deploy.CorrectCoach;
         deploy.CoachInventoryChanged += coach.InventoryChanged;
         try { _ocrScanner.LayerReader=new Core.Coach.StackReader(dataDir,covenantInfos.Select(c=>c.Name)); }
@@ -623,10 +624,10 @@ public partial class App : Application
             if (run==_ocrScanner.RunRevision && cap==captureService.Connection.CaptureRevision)
                 coach.UpdateShelf(cards,free,fallback);
         });
-        _ocrScanner.CoachBoard += (roster,money,cap,run) => Dispatcher.InvokeAsync(() =>
+        _ocrScanner.CoachBoard += (roster,money,offers,cap,run) => Dispatcher.InvokeAsync(() =>
         {
             if (run==_ocrScanner.RunRevision && cap==captureService.Connection.CaptureRevision)
-                coach.Reconcile(roster,money);
+                coach.Reconcile(roster,money,offers);
         });
         _ocrScanner.CoachLayers += (round,counts,cap,run) => Dispatcher.InvokeAsync(() =>
         {

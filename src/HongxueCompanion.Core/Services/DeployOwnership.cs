@@ -14,12 +14,36 @@ public sealed record FieldOwnership(FieldObservation Frame, IReadOnlyList<LiveUn
 /// <summary>Shop/manual evidence and simultaneous board copies describe the same holdings.</summary>
 public sealed class DeployOwnership(DeployPoolState pool)
 {
+    // QuinCoach 0.6. A simultaneous field sighting may precede the shop notification.
+    // Only consume it once. A piece from a prior round is a different copy.
+    private readonly Dictionary<string,List<(int Round,DateTimeOffset At)>> _arrivals=[];
+    public (bool Changed,bool Promoted) CoachPurchase(string name,DateTimeOffset offer,int? round,Guid game)
+    {
+        if (offer<=pool.OwnershipClearedAt || pool.ManualLimits.TryGetValue(name,out var limit) && offer<=limit.ChangedAt)
+            return (false,false);
+        int before=pool.CountOf(name), provisional=pool.FieldCopies.GetValueOrDefault(name);
+        bool overlap=false;
+        if(provisional>0 && _arrivals.TryGetValue(name,out var arrivals))
+        {
+            int index=arrivals.FindLastIndex(a=>(round==null || a.Round==round) &&
+                (a.At-offer).TotalMilliseconds is >=-1500 and <=6000);
+            if(index>=0) {overlap=true;arrivals.RemoveAt(index);}
+        }
+        bool changed=Purchase(name,offer,round,game);
+        if(before==0) return (changed,false);
+        SetFieldCopies(name,Math.Max(0,provisional-(overlap?1:0)));
+        if (overlap && before-(pool.IsElite(name)?1:0)<3) return (true,false);
+        bool promoted=Coach.RunTracker.RecordCopy(pool,name,overlap ? before-1 : before);
+        if(promoted) _arrivals.Remove(name);
+        return (true,promoted);
+    }
     private Guid _game;
     private int _boardRevision;
     private readonly Dictionary<(bool Personal, long Track), (string Name, bool Reviewed)> _fieldTracks = [];
 
     public void Clear(DateTimeOffset at)
     {
+        _arrivals.Clear();
         pool.OwnershipClearedAt = at;
         pool.Owned.Clear();
         pool.Counts.Clear();
@@ -34,6 +58,7 @@ public sealed class DeployOwnership(DeployPoolState pool)
     {
         var before = pool.CountOf(name);
         pool.SetCount(name, count);
+        _arrivals.Remove(name);
         pool.FieldCopies.Remove(name);
         foreach (var track in _fieldTracks.Where(p => p.Value.Name == name).Select(p => p.Key).ToArray()) _fieldTracks.Remove(track);
         if (count < before) pool.ManualLimits[name] = new(pool.CountOf(name), DateTimeOffset.UtcNow);
@@ -96,6 +121,7 @@ public sealed class DeployOwnership(DeployPoolState pool)
         if (_game != frame.Game || _boardRevision != frame.BoardRevision)
         {
             _fieldTracks.Clear();
+            _arrivals.Clear();
             _game = frame.Game;
             _boardRevision = frame.BoardRevision;
         }
@@ -186,6 +212,9 @@ public sealed class DeployOwnership(DeployPoolState pool)
                 var key = (frame.PersonalRoster, unit.Id);
                 _fieldTracks[key] = (name, unit.Final || _fieldTracks.GetValueOrDefault(key) == (name, true));
             }
+            if (!_arrivals.TryGetValue(name,out var arrivals)) _arrivals[name]=arrivals=[];
+            arrivals.RemoveAll(a=>a.Round!=frame.Round || frame.Frame.Time-a.At>TimeSpan.FromSeconds(8));
+            for(int i=before;i<seen;i++) arrivals.Add((frame.Round,frame.Frame.Time));
             pool.SetCount(name, seen);
             SetFieldCopies(name, pool.FieldCopies.GetValueOrDefault(name) + seen - before);
             Log(name, before, frame.Round, $"实况 {string.Join('、', group.Select(u => u.Mark.Slot))} · {group.First().IdentitySource}", frame.Game);

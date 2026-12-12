@@ -1842,14 +1842,10 @@ public partial class DeployView : UserControl
             if (!_operators.ContainsKey(name)) { _tracking!.RecordEquipmentPurchase(name); continue; }
             int before = _state.CountOf(name);
             var at=lastOffer ?? DateTimeOffset.UtcNow;
-            bool observed=_state.FieldCopies.GetValueOrDefault(name)>0;
-            if (at<=_state.OwnershipClearedAt || _state.ManualLimits.TryGetValue(name,out var limit) && at<=limit.ChangedAt) continue;
-            changed |= _ownership.Purchase(name, at, round, _liveScanner?.OwnershipContext.Game ?? default);
-            if (before>0 && !observed)
-            {
-                promoted|=Core.Coach.RunTracker.RecordCopy(_state,name,before);
-                changed=true;
-            }
+            // QuinCoach 0.6 · reconcile simultaneous field copies and delayed purchase events.
+            var result=_ownership.CoachPurchase(name,at,round,_liveScanner?.OwnershipContext.Game ?? default);
+            changed |= result.Changed;
+            promoted |= result.Promoted;
             acquired |= before != _state.CountOf(name);
         }
         if (!changed) return;

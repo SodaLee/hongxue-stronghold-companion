@@ -1,3 +1,4 @@
+// Modified for QuinCoach on 2026-12-12.
 // Modified for ASP Assistant Regulation on 2026-11-13; see NOTICE.
 using System.IO;
 using System.Windows;
@@ -173,7 +174,9 @@ public partial class App : Application
 
         var settingsDir = UserSettingsDirectory.Prepare(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            Environment.GetEnvironmentVariable("ASPASSISTANT_SETTINGS_DIR"));
+            Environment.GetEnvironmentVariable("ASPASSISTANT_SETTINGS_DIR") ??
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "HongxueQuinCoach"));
+        Directory.CreateDirectory(settingsDir);
         // Program's named mutex excludes another app instance; the short-lived root launcher has the same file name.
         var configurationImport = ConfigurationArchive.ApplyPending(settingsDir);
         // Maa starts external ADB processes internally. Set the inherited directory once before loading it.
@@ -488,6 +491,7 @@ public partial class App : Application
                 if (dialog.ShowDialog() == true)
                 {
                     _lastShopItems = [];
+                    sidePanel.TrackingView.CoachPage.UpdateShelf([]);
                     overlay.UpdateShopItems([]);
                     RefreshConnectionStatus();
                 }
@@ -554,6 +558,7 @@ public partial class App : Application
             Dispatcher.Invoke(() =>
             {
                 _sidePanel.ClearGamePosition();
+                sidePanel.TrackingView.CoachPage.UpdateShelf([]);
                 _sidePanel.UpdateTopmost(_windowTracker.CurrentGameWindowHandle, Core.Interop.User32.GetForegroundWindow());
                 _overlay.Hide();
             });
@@ -568,6 +573,7 @@ public partial class App : Application
                 {
                     _sidePanel.UpdateTopmost(_windowTracker.CurrentGameWindowHandle, Core.Interop.User32.GetForegroundWindow());
                     _overlay.Hide();
+                    sidePanel.TrackingView.CoachPage.UpdateShelf([]);
                     _overlay.UpdateShopItems([]);
                 }
             });
@@ -582,6 +588,7 @@ public partial class App : Application
                     state.ShopItems, _shopTrackingEntries);
 
                 _lastShopItems = state.ShopItems;
+                sidePanel.TrackingView.CoachPage.UpdateShelf(state.ShopItems);
 
                 state.CovenantCounts = Core.GameState.GameStateUpdater.ComputeCovenantCounts(
                     [.. state.FieldOperators, .. state.BenchOperators], operators);
@@ -600,6 +607,17 @@ public partial class App : Application
         // 追踪 · 站位: placement planning for the recognised map; its plan is drawn on the same board overlay.
         var deployState = await _settingsManager.LoadDeployPoolAsync();
         var deploy = sidePanel.TrackingView.DeployPage;
+        var coach = sidePanel.TrackingView.CoachPage;
+        coach.OpeningChanged += text => sidePanel.RunBanView.CoachLink.Content = text;
+        coach.Connect(operators, banVm, trackingVm, deployState);
+        sidePanel.RunBanView.CoachLink.Click += (_, _) =>
+        {
+            sidePanel.MainTabs.SelectedItem = sidePanel.MainTabs.Items.OfType<System.Windows.Controls.TabItem>()
+                .First(page => ReferenceEquals(page.Content, sidePanel.TrackingView));
+            sidePanel.TrackingView.TrackingPageList.SelectedIndex = 3;
+        };
+        sidePanel.RunBanView.ClearBansRequested += () => coach.SetRecorded(false);
+        sidePanel.RunBanView.ClearRunRequested += () => coach.SetRecorded(false);
         void ShowDesktopNotice(string title, string message)
         {
             if (captureService.Connection.IsAdb || (_ocrScanner.DesktopDialogEpoch & 1) != 0) return;
@@ -730,10 +748,11 @@ public partial class App : Application
                 operatorVm.SetAvailableCovenants(result.CoreCovenants.Concat(result.AdditionalCovenants)
                     .Where(c => !c.IsBanned).Select(c => c.Name), result.MissingCovenants);
                 deploy.SetRunCovenants(result, banVm.BannedNames);
+                coach.SetRecorded(true);
                 sidePanel.ApplyAutomaticCurrentRunFilters();
                 if (result.EnemyFaction is null)
                     enemyVm.RecognitionFailed("盟约已录入，本次敌人信息未完整读出，可点击“截屏录入”重试。");
-                sidePanel.ShowToast(result.EnemyFaction is null ? "盟约已录入，敌人信息可重新截屏录入" : "本局信息已录入");
+                sidePanel.ShowToast($"追踪 → 运营  ·  {sidePanel.RunBanView.CoachLink.Content}");
                 sidePanel.NavigateAfterGameStart();
             });
         };
@@ -758,6 +777,7 @@ public partial class App : Application
             _ocrScanner.ResetEconomy();
             await Dispatcher.InvokeAsync(async () =>
             {
+                coach.NewRun();
                 sidePanel.StartCustomRun();
                 await deploy.StartNewRunAsync();
             }).Task.Unwrap();
@@ -916,7 +936,7 @@ public partial class App : Application
         AppLogger.Info("App", "Startup complete");
         AppLogger.SetGamePresenceCheck(() => captureService.Connection.IsAdb || _windowTracker.IsGameFound);
 
-        // Start background update check
+        // Development version 0.0.0 keeps the upstream update service disabled.
         _ = _sidePanel.StartUpdateCheckAsync();
         return true;
     }

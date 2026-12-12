@@ -1,0 +1,181 @@
+// QuinCoach · Regulation 1.0.1 · 2026-12-12
+using HongxueCompanion.Core.Models;
+using HongxueCompanion.Core.Services;
+using HongxueCompanion.Core.ViewModels;
+
+namespace HongxueCompanion.Core.Coach;
+
+public enum Route { Quintus, Chiave, Siracusa, DurNar, Suzuran }
+public sealed record Fit(Route Route, string Name, string Strategy, int Score, string Reason)
+{
+    public bool Viable => Score > 0;
+    public string Label => $"{Name} · {Strategy}";
+}
+public sealed record Turn(int Round, int Level, int? Money, int? Upgrade, DeployPoolState Pool,
+    IReadOnlyList<ShopItem> Shop, bool Used = false, int Refreshes = 0, bool Pressure = false,
+    bool Reward = false, bool Maxed = false, bool Investment100 = false, int ForesightDiscount = 0,
+    string? Focus = null);
+public sealed record Advice(string Direction, string Progress, string Buy, string Sell, string Upgrade,
+    string Skill, string Targets, string? Purchase = null, string? Sale = null, string? Cast = null);
+
+/// <summary>Read-only evaluation of the same catalogue, bans and inventory as the sidebar.</summary>
+public sealed partial class RunCoach
+{
+    private readonly Dictionary<string, Operator> _ops;
+    private readonly BanViewModel _ban;
+    public RunCoach(IEnumerable<Operator> operators, BanViewModel bans)
+    {
+        _ops = operators.Where(o => !o.IsRotatedOut && !o.IsCustom && o.RequiredStrategyId.Length == 0)
+            .DistinctBy(o => o.Name).ToDictionary(o => o.Name);
+        _ban = bans;
+    }
+
+    private bool Ok(string n) => _ops.TryGetValue(n, out var op) && !_ban.IsBanned(n)
+        && !CovenantBanRules.HasMissingCovenant(op, _ban.MissingCovenants)
+        && !CovenantBanRules.IsExcluded(op, _ban.BannedCovenants);
+    private bool Has(string n, string bond) => _ops.TryGetValue(n, out var op)
+        && (op.CoreCovenants.Contains(bond) || op.AdditionalCovenants.Contains(bond));
+    private int Supply(string bond, int level = 6) =>
+        _ops.Keys.Count(n => Ok(n) && _ops[n].Tier <= level && Has(n, bond));
+    private IEnumerable<Branch> OpenBranches() => Branches.Where(b =>
+        !_ban.IsCovenantBanned(b.Bond) && b.Carries.Any(Ok) && b.Start.Any(Ok)
+        && Supply(b.Bond) >= (b.Bond is "精准" or "坚守" or "突袭" ? 2 : 3));
+    public string[] FocusChoices() => OpenBranches().SelectMany(b => b.Carries).Where(Ok).Distinct().ToArray();
+
+    // Relative priorities are heuristics, deliberately not displayed as win probabilities.
+    public Fit[] Rank()
+    {
+        var routes = new List<Fit>();
+        int branches = OpenBranches().Count();
+        int sir = Supply("叙拉古"), inv = Supply("投资人");
+        bool six = !_ban.IsCovenantBanned("叙拉古") && sir >= 6;
+        bool invest = inv >= 3 && !_ban.IsCovenantBanned("投资人");
+        bool vision = !_ban.IsCovenantBanned("远见") && Supply("远见") >= 2;
+        bool yan = !_ban.IsCovenantBanned("炎") && Supply("炎") >= 3;
+        var noSir = _ban.IsCovenantBanned("叙拉古") ? "叙拉古被禁" : $"仅剩 {sir} 名原生叙拉古，难凑六人";
+        void Add(Route id, string title, string strategy, bool viable, string failure,
+            string strength, int basis, params string[] helpers)
+        {
+            var missing = helpers.Where(n => !Ok(n)).ToArray();
+            string loss = missing.Length == 0 ? "" : " · 缺" + string.Join("、", missing);
+            routes.Add(new(id, title, strategy, viable ? basis - 4 * missing.Length : 0,
+                viable ? strength + loss : failure));
+        }
+        Add(Route.Quintus, "昆图斯", "不稳定要素", branches > 0, "无可用变形分支",
+            $"可转 {branches} 条路线，适合看变形定阵", 54 + 2 * branches, "折光", "卡达", "砾");
+        Add(Route.Chiave, "二本叙拉古", "贾维", six && Ok("复奏") && Supply("叙拉古",2) >= 2,
+            !six ? noSir : !Ok("复奏") ? "缺复奏，二本收益低" : "二本叙拉古过少",
+            $"二本可出 {Supply("叙拉古",2)} 种叙拉古，四刷拿牌", 84, "奥斯塔","拉普兰德","伺夜","忍冬","安洁莉娜");
+        Add(Route.Siracusa, "铃兰叙拉古", "御守之力", six && Ok("忍冬"),
+            !six ? noSir : "缺忍冬，无法重复叠双盟约",
+            invest ? "忍冬可用，可接三投资人" : "忍冬可用，走基础六叙", invest ? 87 : 75,
+            "铃兰","奥斯塔","伺夜","荒芜拉普兰德","锡人");
+        Add(Route.DurNar, "坚雷", "正直教官", vision && Ok("华法琳") && Ok("空弦"),
+            !vision ? "远见不足两人或被禁" : !Ok("华法琳") ? "缺华法琳，无法转授" : "缺空弦，远见主线受阻",
+            "华法琳转授空弦，战斗叠远见", 90, "凛御银灰","渡桥","寒檀","W","阿米娅");
+        Add(Route.Suzuran, "铃兰", "大炎投资人", yan && invest && Ok("诗怀雅"),
+            !yan ? "炎被禁或不足三人" : !invest ? "无法凑齐三投资人" : "缺诗怀雅，产币循环受阻",
+            $"可选 {inv} 名投资人，诗怀雅产币", 85, "锡人","山","可露希尔","风絮","夕");
+        return routes.OrderByDescending(x => x.Score).ToArray();
+    }
+
+    public Advice Evaluate(Route route, Turn t)
+    {
+        var fit = Rank().Single(x => x.Route == route);
+        if (!fit.Viable)
+            return new("这条路线受限", fit.Reason, "请先核对禁用或改选路线", "保留现有干员", "暂停判断", "暂停判断", "查看开局排名");
+        if (t.Round is < 1 or > 15)
+            return new("等待回合识别", fit.Reason, "展开商店，或手动选择回合", "暂不卖牌", "等待回合", "等待回合", fit.Label);
+        var owned = t.Pool.Owned.Where(Ok).ToHashSet();
+        var offers = t.Shop.Where(x => Ok(x.Name)).ToList();
+        var plan = Build(route, t, owned, offers);
+        var order = plan.Order.Where(Ok).Distinct().ToList();
+        int Count(string b) => owned.Count(n => Has(n,b));
+        var progress = string.Join("  ·  ", plan.Goals.Select(g => $"{g.Bond} {Count(g.Bond)}/{g.Need}"));
+        string[] skip = route switch
+        {
+            Route.Siracusa or Route.Chiave => ["铃兰"],
+            _ => []
+        };
+        bool Pair(string n) => t.Pool.CountOf(n) == 2 && !t.Pool.IsElite(n);
+        bool Wants(string n) => !owned.Contains(n) || (!skip.Contains(n) && !t.Pool.IsElite(n)
+            && (Pair(n) || plan.Core.Contains(n) || n is "复奏" or "奥斯塔" or "诗怀雅"));
+        bool Closing(string n) => !owned.Contains(n) && plan.Goals.Any(g =>
+            Count(g.Bond) == g.Need - 1 && Has(n,g.Bond));
+        int Priority(string n) => (Pair(n) ? 60 : 0) + (Closing(n) ? 32 : 0)
+            + (plan.Core.Contains(n) ? 22 : 0) + (!owned.Contains(n) ? 12 : 0)
+            - order.IndexOf(n);
+        // In a reward screen a free duplicate can be worth taking even if a pair was not planned.
+        var choices = order.Where(n => Wants(n) || (t.Reward && !t.Pool.IsElite(n) && !skip.Contains(n)))
+            .OrderByDescending(n=>Priority(n)+(t.Pressure && !owned.Contains(n) && order.IndexOf(n)<7 ? 38 : 0)).ToList();
+        var wanted = choices.Where(n => offers.Any(x => x.Name == n)).ToList();
+        int Price(string n)
+        {
+            int price = offers.First(x => x.Name == n).Price;
+            if (t.Reward) return 0;
+            if (price > 0) return price;
+            if (_ops[n].Normal.Traits.Any(x=>x.TraitDescription=="购买价格为1")) return 1;
+            int basic = _ops[n].Tier switch { 1 => 2, <= 4 => 3, _ => 4 };
+            return Has(n,"远见") ? Math.Max(1, basic - Math.Clamp(t.ForesightDiscount,0,2)) : basic;
+        }
+        var best = wanted.FirstOrDefault();
+        bool shortfall = best != null && t.Money < Price(best);
+        bool levelFirst = best != null && Pair(best) && !t.Pressure && !t.Maxed && !t.Reward
+            && t.Level > 0 && t.Level < plan.Level && t.Level < 5 && t.Round < 14
+            && t.Money >= Price(best) + t.Upgrade;
+        string? purchase = shortfall ? null : best;
+        var reason = best == null ? "" : Pair(best) ? "第三张，晋升后先领奖" :
+            Closing(best) ? "可补齐盟约人数" : plan.Core.Contains(best) ? "核心位" :
+            owned.Contains(best) ? "留对子" : "补位";
+        string buy = best == null ? (offers.Count == 0 ? "未读到可用干员，展开商店核对" :
+            t.Reward ? "奖励中无目标，选即时战力，领完再刷新" : "本店无优先目标，按升本建议分配资金")
+            : shortfall ? $"先冻结{best}，按估价差 {Price(best) - t.Money} 金"
+            : t.Reward ? $"免费三选一优先{best} · {reason}" :
+              $"{(levelFirst ? "先升本再买" : t.Money == null ? "核价后考虑" : "先买")}{best} · {reason} · 约 {Price(best)} 金";
+        if (wanted.Count > 1 && route != Route.Chiave && !t.Reward && !shortfall && !Pair(best!)
+            && t.Level >= plan.Level && t.Money >= Price(best!)+Price(wanted[1]))
+            buy += $"。再买{wanted[1]}，预计余 {t.Money-Price(best!)-Price(wanted[1])} 金";
+        var protectedNames = plan.Core.Concat(plan.Keep).ToHashSet();
+        bool Safe(string n) => !protectedNames.Contains(n) && n != best && !t.Pool.IsElite(n)
+            && t.Pool.CountOf(n) == 1 && _ops[n].Tier <= 3
+            && !plan.Goals.Any(g => Has(n,g.Bond) && Count(g.Bond) <= g.Need)
+            && !_ops[n].AdditionalCovenants.Concat(_ops[n].CoreCovenants)
+                .Any(b => _ops[n].CoreCovenants.Contains(b) ? Count(b) is 3 or 6 : Count(b) is 2 or 3);
+        string? sale = t.Pressure || t.Reward ? null :
+            owned.Where(n => !order.Contains(n) && Safe(n)).OrderBy(n => _ops[n].Tier).ThenBy(n=>n,StringComparer.Ordinal).FirstOrDefault();
+        var (skill,cast) = Skill(route,t,owned,protectedNames);
+        if (sale == cast) sale = null;
+        string sell = sale == null ? "保留当前干员，先核对替补与羁绊" :
+            $"仅在缺格或差 1 金时考虑{sale}，确认是闲置单卡且不拆盟约再卖";
+        int reserve = best == null || t.Reward || shortfall ? 0 : Price(best);
+        string upgrade = Upgrade(t,plan.Level,reserve,shortfall);
+        if (levelFirst) upgrade += $"。先升再碰，奖励可到 {t.Level+2} 阶";
+        if (route==Route.Chiave && !t.Reward && t.Refreshes<4 && t.Money.HasValue && t.Level>=plan.Level && !shortfall)
+        {
+            int gap = 4 - t.Refreshes - (t.Money.Value-reserve);
+            skill += gap > 0 ? $"按首张预留后还缺 {gap} 次免费刷新。" : "预留首张后按每刷 1 金可触发。";
+        }
+        string targets = string.Join("、",choices.Where(n => t.Level == 0 || _ops[n].Tier <= t.Level)
+            .Take(5));
+        string future = string.Join("、",choices.Where(n => t.Level > 0 && _ops[n].Tier > t.Level).Take(3));
+        targets = (targets.Length > 0 ? "优先找 " + targets : "本级优先目标已齐或需升本")
+            + (future.Length > 0 ? "\n碰高阶或升本后找 " + future : "");
+        return new(plan.Direction, progress, buy, sell, upgrade, skill, targets, purchase, sale, cast);
+    }
+
+    private static string Upgrade(Turn t, int goal, int reserve, bool shortfall)
+    {
+        if (t.Reward) return "先领取晋升奖励，再看升级价";
+        if (t.Level >= 6 || t.Maxed) return "终端已满，余款补精锐与装备";
+        if (t.Round >= 14) return "首领战优先即时战力，仅为关键人口升本";
+        if (t.Level <= 0) return $"目标 {goal} 本，先确认当前等级";
+        if (t.Level >= goal) return $"留在 {t.Level} 本，先补目标和对子";
+        if (t.Pressure && t.Upgrade != 0) return "场面承压，先补前排与输出，稳住再升";
+        if (t.Money == null || t.Upgrade == null) return $"目标 {goal} 本，等待资金和升本价确认";
+        if (shortfall && t.Upgrade > 0) return "先留关键牌，避免升本后失去补强机会";
+        int left = t.Money.Value - reserve - t.Upgrade.Value;
+        string prior = reserve > 0 ? $"预留买牌 {reserve} 金后，" : "";
+        return prior + (left < 0 ? $"升本差 {-left} 金，暂留 {t.Level} 本" :
+            $"可升 {t.Level + 1} 本（花 {t.Upgrade}，余 {left}），目标 {goal} 本");
+    }
+}

@@ -1,3 +1,4 @@
+// Modified for QuinCoach on 2026-12-12.
 // Modified for ASP Assistant Arknights on 2026-11-13; see NOTICE.
 using System.Collections.Specialized;
 using System.ComponentModel;
@@ -263,11 +264,13 @@ public partial class TrackingView : UserControl
     private void OnTrackingPageChanged(object sender, SelectionChangedEventArgs e)
     {
         if (DeployPage is null || ShoppingPage is null) return;
-        bool deploy = TrackingPageList.SelectedIndex > 0;
+        bool deploy = TrackingPageList.SelectedIndex is 1 or 2;
+        bool coach = TrackingPageList.SelectedIndex == 3;
+        CoachPage.Visibility = coach ? Visibility.Visible : Visibility.Collapsed;
         DeployPage.Visibility = deploy ? Visibility.Visible : Visibility.Collapsed;
-        ShoppingPage.Visibility = deploy ? Visibility.Collapsed : Visibility.Visible;
+        ShoppingPage.Visibility = deploy || coach ? Visibility.Collapsed : Visibility.Visible;
         if (deploy) DeployPage.ShowPage(showPool: TrackingPageList.SelectedIndex == 1);
-        if (IsLoaded) HongxueCompanion.App.Windows.PageTransition.SlideIn(deploy ? DeployPage : ShoppingPage, fromX: deploy ? 14 : -14);
+        if (IsLoaded) HongxueCompanion.App.Windows.PageTransition.SlideIn(coach ? CoachPage : deploy ? DeployPage : ShoppingPage, fromX: deploy ? 14 : -14);
     }
 
     public void SetEquipment(IReadOnlyList<Equipment> equipment)

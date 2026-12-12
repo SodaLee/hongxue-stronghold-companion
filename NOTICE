@@ -85,3 +85,11 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+QuinCoach · 2026-12-12 · independent development build.
+Derived from bingyunhe/hongxue-stronghold-companion, revision
+098c9014ba47fff7c64730c5b5534c6e96bc18d0 (Apache-2.0).
+https://github.com/bingyunhe/hongxue-stronghold-companion
+Adds five strategy guides, run-specific advice, a sidebar view, separate
+settings and an offline scenario runner. Quintus priorities are adapted
+from the project's 昆图斯阵容速查 1.0.1 成长优化版. See docs/QuinCoach.md.

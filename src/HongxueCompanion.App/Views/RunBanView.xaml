@@ -1,3 +1,4 @@
+<!-- Modified for QuinCoach on 2026-12-12. -->
 <!-- Added for ASP Assistant Arknights on 2026-11-13; see NOTICE. -->
 <!-- 对局信息 page header: this run's bans · 截屏录入 · 清除录入 · 清除 Ban -->
 <UserControl x:Class="HongxueCompanion.App.Views.RunBanView"
@@ -44,6 +45,8 @@
                     <TextBlock Text="对局信息" FontSize="12" FontWeight="Bold" VerticalAlignment="Center"
                                Foreground="{DynamicResource TextPrimaryBrush}" />
                 </DockPanel>
+                <Button x:Name="CoachLink" Style="{StaticResource SmallActionButton}" Padding="8,4" Margin="0,5,0,0"
+                        HorizontalAlignment="Stretch" Content="录入后查看策略推荐  ›" />
                 <StackPanel x:Name="BanDetailsPanel" Visibility="{Binding IsChecked, ElementName=BanDetailsToggle, Converter={StaticResource BanBoolToVis}}">
                 <TextBlock x:Name="BanBannerMeta" Text="未录入" FontSize="10" Margin="0,4,0,0"
                            Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />

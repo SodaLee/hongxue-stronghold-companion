@@ -344,6 +344,7 @@ public partial class App : Application
             AutomaticPurchaseTracking = await _settingsManager.LoadAutomaticPurchaseTrackingAsync(),
             BoardRecognizer = boardData is null ? null : new BoardRecognizer(boardData),
             PurchaseTargets = () => purchaseNames,
+            CoachEquipment = equipment.Select(e=>e.Name).ToHashSet(),
             LiveReader = boardData == null ? null : new LiveFieldReader(dataDir, boardData),
             FieldTiers = operators.Where(o => !o.IsRotatedOut).GroupBy(o => o.Name).ToDictionary(g => g.Key, g => g.First().Tier),
             RotatedOutFieldOperators = operators.Where(o => o.IsRotatedOut).Select(o => o.Name).ToHashSet(StringComparer.Ordinal),
@@ -633,7 +634,8 @@ public partial class App : Application
                 coach.UpdateLayers(round,counts);
         });
         coach.OpeningChanged += text => sidePanel.RunBanView.CoachLink.Content = text;
-        coach.Connect(operators, banVm, trackingVm, deployState, jobChangeEquipmentToCovenant);
+        coach.Connect(operators, banVm, trackingVm, deployState, jobChangeEquipmentToCovenant, equipment);
+        coach.Purchases += deploy.ApplyRecognizedPurchases;
         sidePanel.RunBanView.CoachLink.Click += (_, _) =>
         {
             sidePanel.MainTabs.SelectedItem = sidePanel.MainTabs.Items.OfType<System.Windows.Controls.TabItem>()
@@ -693,8 +695,7 @@ public partial class App : Application
         _ocrScanner.PurchasesDetected += (names, captureRevision, runRevision) => Dispatcher.Invoke(() =>
         {
             if (captureRevision != captureService.Connection.CaptureRevision || runRevision != _ocrScanner.RunRevision) return;
-            coach.Bought(names,_ocrScanner.LastPurchase.Round);
-            deploy.ApplyRecognizedPurchases(names, _ocrScanner.LastPurchase.OfferedAt, _ocrScanner.LastPurchase.Round);
+            coach.ConfirmShop(names,_ocrScanner.LastPurchase.OfferedAt,_ocrScanner.LastPurchase.Round);
         });
         void DrawGameOverlay(BoardMatch? match)
         {

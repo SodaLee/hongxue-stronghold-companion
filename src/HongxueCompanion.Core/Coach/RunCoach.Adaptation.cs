@@ -25,7 +25,7 @@ public sealed partial class RunCoach
         var allowed=Rank().Where(f=>f.Viable && (!bellOnly || f.Route is Route.Siracusa or Route.Suzuran)).ToArray();
         var hand=turn.Pool.Owned.Where(Ok).ToHashSet();
         if (turn.Live?.Board is { } b && b.Round==turn.Round)
-            hand.UnionWith(b.Units.Where(u=>!u.NeedsReview && u.Name!=null && Ok(u.Name)).Select(u=>u.Name!));
+            hand.UnionWith(b.Units.Where(u=>!u.NeedsReview && u.Name!=null && Ok(u.Name) && (!turn.Pool.ManualLimits.ContainsKey(u.Name) || turn.Pool.IsOwned(u.Name))).Select(u=>u.Name!));
         int Count(string bond)=>hand.Count(n=>Has(n,bond) || turn.Live?.Transfers?.GetValueOrDefault(n)==bond);
         int Points(params string[] core)=>core.Where(hand.Contains).Sum(n=>turn.Pool.IsElite(n)?4:2);
         int sir=Count("叙拉古"),yan=Count("炎");

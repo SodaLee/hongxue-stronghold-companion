@@ -7,6 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/HongxueCompanion.Core/HongxueCompanion.Core.csproj"/>
-    <None Include="../../data/operators.json;../../data/strategies.json" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)"/>
+    <None Include="../../data/equipment.json;../../data/operators.json;../../data/strategies.json" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)"/>
   </ItemGroup>
 </Project>

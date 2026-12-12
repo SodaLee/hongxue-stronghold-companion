@@ -44,6 +44,8 @@
      <TextBlock Text="现在做" Style="{StaticResource Label}"/>
      <TextBlock x:Name="Next" FontSize="17" LineHeight="25" FontWeight="SemiBold" Style="{StaticResource Body}" Margin="0,3,0,4"/>
      <TextBlock x:Name="After" FontSize="14" LineHeight="22" Style="{StaticResource Body}"/>
+     <TextBlock x:Name="Impact" Style="{StaticResource Body}" Margin="0,3"/>
+     <TextBlock x:Name="Gear" Style="{StaticResource Label}" Margin="0,3"/>
      <TextBlock x:Name="Cast" Style="{StaticResource Body}" Margin="0,5,0,0"/>
      <WrapPanel Margin="0,4,0,0">
       <Button x:Name="SkipButton" Click="Skip" Style="{StaticResource SmallActionButton}" Padding="6,4" Margin="0,0,6,5"/>
@@ -57,11 +59,19 @@
    <Border Style="{StaticResource CoachCard}">
     <StackPanel>
      <TextBlock x:Name="Shelf" Style="{StaticResource Label}"/>
+     <TextBlock x:Name="Formation" Style="{StaticResource Body}" Margin="0,5"/>
      <TextBlock x:Name="Layers" Style="{StaticResource Body}" Margin="0,4"/>
-     <TextBlock x:Name="Power" Style="{StaticResource Caption}" Margin="0,0,0,5"/>
+
      <TextBlock x:Name="Held" Style="{StaticResource Body}"/>
+     <TextBlock x:Name="BoardText" Style="{StaticResource Caption}" Margin="0,4"/>
+     <Button x:Name="ExitPreview" Content="退出推演，编辑实战名单" Click="ClearManual" Style="{StaticResource SmallActionButton}" Padding="7,3"/>
      <WrapPanel x:Name="EditControls" Margin="0,6,0,2">
-      <ComboBox x:Name="Member" Width="106" FontSize="12" IsEditable="True" ToolTip="选择或输入干员姓名"/>
+      <TextBlock Text="姓名 " Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+      <TextBox x:Name="Member" Width="100" MaxLength="35" VerticalContentAlignment="Center" ToolTip="输入完整姓名或从右侧选择"/>
+      <ComboBox x:Name="AllMembers" SelectionChanged="PickMember" Width="118" MaxDropDownHeight="280" Margin="4,0,0,0" ToolTip="全部干员"/>
+      <Button Content="补录上场" Click="SetField" Style="{StaticResource SmallActionButton}" Margin="4,0,0,0" Padding="5,3"/>
+      <Button Content="补录整备" Click="SetReserve" Style="{StaticResource SmallActionButton}" Margin="4,0,0,0" Padding="5,3"/>
+      <Button Content="恢复识别" Click="RestoreBoard" Style="{StaticResource SmallActionButton}" Margin="4,0,0,0" Padding="5,3"/>
       <Button Content="已卖 −1" Click="RemoveOne" Style="{StaticResource SmallActionButton}" Margin="4,0,0,0" Padding="5,3"/>
       <Button Content="补记 +1" Click="AddOne" Style="{StaticResource SmallActionButton}" Margin="4,0,0,0" Padding="5,3"/>
       <Button Content="切换精锐" Click="ToggleElite" Style="{StaticResource SmallActionButton}" Margin="4,0,0,0" Padding="5,3"/>
@@ -76,6 +86,7 @@
     <StackPanel>
      <Expander Header="本轮依据与备选" Foreground="{DynamicResource TextPrimaryBrush}">
       <StackPanel>
+       <TextBlock x:Name="Power" Style="{StaticResource Body}" Margin="0,0,0,5"/>
        <TextBlock x:Name="Buy" Style="{StaticResource Body}"/>
        <TextBlock x:Name="LevelAdvice" Style="{StaticResource Body}"/>
        <TextBlock x:Name="Sell" Style="{StaticResource Body}"/>
@@ -99,7 +110,7 @@
       <StackPanel Margin="0,0,4,0"><TextBlock Text="资金" Style="{StaticResource Caption}"/><TextBox x:Name="Money" MaxLength="3" TextChanged="Changed"/></StackPanel>
       <StackPanel><TextBlock Text="升级价" Style="{StaticResource Caption}"/><TextBox x:Name="Cost" MaxLength="3" TextChanged="Changed"/></StackPanel>
      </UniformGrid>
-     <TextBlock Text="商店 · 用空格或顿号分隔" Style="{StaticResource Caption}" Margin="0,5,0,0"/>
+     <TextBlock Text="商店 · 如 折光 加速维式重锤=3" Style="{StaticResource Caption}" Margin="0,5,0,0"/>
      <TextBox x:Name="Cards" TextChanged="Changed" MaxLength="100"/>
      <TextBlock Text="持有 · 重复表示多张，精锐加 *，空池填 -" Style="{StaticResource Caption}" Margin="0,5,0,0"/>
      <TextBox x:Name="Hand" TextChanged="Changed" TextWrapping="Wrap" MaxLength="250"/>
@@ -124,7 +135,9 @@
         <TextBlock Style="{StaticResource Caption}" Text="填预计开技和周围八格沉睡／眩晕次数，留空按上限。精锐华法琳填上场的精锐华法琳数。获得数含奖励。"/>
         <TextBlock Style="{StaticResource Caption}" Text="已转职 · 例如 忍冬=谢拉格 空弦=灵巧"/>
         <TextBox x:Name="Transfers" MaxLength="150" TextWrapping="Wrap" TextChanged="Changed"/>
-        <TextBlock Style="{StaticResource Caption}" Text="小盟约层数 · 例如 灵巧=39 坚守=21"/>
+        <TextBlock Style="{StaticResource Caption}" Text="变形同构体已有搭配 · 如 空弦=谢拉格不融冰"/>
+        <TextBox x:Name="PairGear" MaxLength="120" TextChanged="Changed"/>
+        <TextBlock Style="{StaticResource Caption}" Text="小盟约层数 · 灵巧=39 坚守=21"/>
         <TextBox x:Name="SmallStacks" MaxLength="150" TextWrapping="Wrap" TextChanged="Changed"/>
         <TextBlock Style="{StaticResource Caption}" Text="本轮有效，未填则跟随识别。"/>
        </StackPanel>

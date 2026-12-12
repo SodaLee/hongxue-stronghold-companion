@@ -20,7 +20,29 @@ public partial class CoachView : UserControl
     private readonly List<(string Name,int Old,int After,bool Elite)> _undoSales=[];
     private bool _preview;
 
-    internal void Bought(IReadOnlyList<string> names,int? round)
+    private readonly Dictionary<string,bool> _locations=[];
+    private readonly CoachPurchases _journal=new();
+    private readonly CoachRoster _stable=new();
+    private HashSet<string> _gear=[];
+    internal event Action<IReadOnlyList<string>,DateTimeOffset?,int?>? Purchases;
+    internal void ConfirmShop(IReadOnlyList<string> names,DateTimeOffset? at,int? round)
+    {
+        var unique=_journal.Credit(round,names.Where(_names.Contains),false);
+        var all=unique.Concat(names.Where(_gear.Contains)).ToArray();
+        if (all.Length==0) return;
+        Purchases?.Invoke(all,at,round);
+        Bought(unique,round);
+    }
+    private void ConfirmBoard(LiveRoster board)
+    {
+        if (!PurchaseEnabled() || board.Observations.LastOrDefault() is not {PersonalBoard:true} f ||
+            board.Round!=f.Round || board.Map!=f.Map || _lastRound!=null && _lastRound!=board.Round) return;
+        var extra=_journal.Credit(board.Round,board.Bought.Where(_names.Contains),true);
+        if (extra.Length==0) return;
+        Purchases?.Invoke(extra,f.Frame.Time,board.Round);
+        Bought(extra,board.Round);
+    }
+    private void Bought(IReadOnlyList<string> names,int? round)
     {
         if (round.HasValue && _lastRound.HasValue && round!=_lastRound) return;
         foreach(var name in names.Where(_names.Contains))
@@ -29,7 +51,11 @@ public partial class CoachView : UserControl
             _actions.Purchase(name,Environment.TickCount64-prior.At<=5500?prior.Preferred:null);
             _undoSales.RemoveAll(a=>a.Name==name);
         }
-        _alternatives.Clear();
+        if (names.Count>0)
+        {
+            InventoryHint.Text="本轮购入  "+string.Join("、",names.Select(n=>n+" ×"+_pool.CountOf(n)));
+            _alternatives.Clear();
+        }
         Render();
     }
     private void Skip(object sender,RoutedEventArgs e)
@@ -68,7 +94,7 @@ public partial class CoachView : UserControl
         Render();
     }
     private bool _free,_fallback,_onlyOperators;
-    private string _lastSuggestion="";
+
     internal Func<bool> PurchaseEnabled {get;set;}=()=>true;
     internal event Action? ScanRequested;
     internal event Action<string,int,bool>? Correction;
@@ -76,6 +102,29 @@ public partial class CoachView : UserControl
     private void RemoveOne(object sender,RoutedEventArgs e)=>Correct(-1);
     private void AddOne(object sender,RoutedEventArgs e)=>Correct(1);
     private void ToggleElite(object sender,RoutedEventArgs e)=>Correct(0);
+    private void PickMember(object sender,SelectionChangedEventArgs args)
+    {
+        if (AllMembers.SelectedIndex<=0 || AllMembers.SelectedItem is not string name) return;
+        Member.Text=name;
+        AllMembers.SelectedIndex=0;
+    }
+    private void SetField(object sender,RoutedEventArgs e)=>Place(true);
+    private void SetReserve(object sender,RoutedEventArgs e)=>Place(false);
+    private void RestoreBoard(object sender,RoutedEventArgs e)
+    {
+        _locations.Clear();
+        InventoryHint.Text="已恢复自动判断上场名单。";
+        Render();
+    }
+    private void Place(bool deployed)
+    {
+        var name=Member.Text.Trim();
+        if (!_names.Contains(name)) { InventoryHint.Text="请从全部干员中选择或填写完整姓名。";return; }
+        if (!_pool.IsOwned(name)) Correct(1);
+        _locations[name]=deployed;
+        InventoryHint.Text=name+(deployed?"已计入上场":"已计入整备区")+"，本轮优先使用校正。";
+        Render();
+    }
     private void Correct(int delta)
     {
         string name=Member.Text.Trim();
@@ -87,7 +136,7 @@ public partial class CoachView : UserControl
         bool elite=_pool.IsElite(name);
         int count=_pool.CountOf(name)+delta;
         if (delta>0 && count-(elite?1:0)>=3) { count-=2; elite=true; _promotedUntil=Environment.TickCount64+20000; }
-        _board=null;
+        if (count==0) _locations.Remove(name);
         if (delta==-1) _actions.Sale(name);
         if (delta==1) _actions.Purchase(name,null);
         _undoSales.RemoveAll(a=>a.Name==name);
@@ -98,6 +147,15 @@ public partial class CoachView : UserControl
     }
     internal void Reconcile(LiveRoster board,int? money)
     {
+        var displayed=_stable.Display(board,_pool);
+        if (displayed!=null)
+        {
+            bool different=_board==null || !_board.Units.Select(u=>(u.Id,u.Name,u.Mark.Slot,u.NeedsReview))
+                .SequenceEqual(displayed.Units.Select(u=>(u.Id,u.Name,u.Mark.Slot,u.NeedsReview)));
+            _board=displayed;
+            ConfirmBoard(board);
+            if (different) Render();
+        }
         var sales=_tracker.ObserveBoard(board,money,_pool,_coach!.SaleValue);
         if (sales.Count==0) return;
         _board=board;
@@ -107,6 +165,7 @@ public partial class CoachView : UserControl
             int before=_pool.CountOf(sold.Name),after=before-sold.Count;
             if (after<0) continue;
             _undoSales.Add((sold.Name,before,after,_pool.IsElite(sold.Name)));
+            if (after==0) _locations.Remove(sold.Name);
             _actions.Sale(sold.Name);
             Correction?.Invoke(sold.Name,after,false);
         }
@@ -129,7 +188,8 @@ public partial class CoachView : UserControl
     private Dictionary<string,string> _jobMap = [];
     internal void SetBoard(LiveRoster board)
     {
-        _board=board.Observations.LastOrDefault() is {PersonalBoard:true} ? board : null;
+        _board=_stable.Display(board,_pool);
+        if (_board!=null) ConfirmBoard(board);
         Render();
     }
     private RunCoach? _coach;
@@ -157,7 +217,7 @@ public partial class CoachView : UserControl
         IsVisibleChanged += (_,_) => { if (IsVisible) Render(); };
     }
 
-    internal void Connect(IEnumerable<Operator> ops, BanViewModel ban, TrackingViewModel tracking, DeployPoolState pool, Dictionary<string,string> jobs)
+    internal void Connect(IEnumerable<Operator> ops, BanViewModel ban, TrackingViewModel tracking, DeployPoolState pool, Dictionary<string,string> jobs,IEnumerable<Equipment> equipment)
     {
         _jobMap=jobs;
         _ban = ban;
@@ -166,7 +226,10 @@ public partial class CoachView : UserControl
         _names = ops.Where(x=> !x.IsRotatedOut && !x.IsCustom && x.RequiredStrategyId.Length == 0)
             .Select(x=>x.Name).ToHashSet();
         _tracker=new(ops);
-        _coach = new(ops,ban);
+        _gear=equipment.Select(g=>g.Name).ToHashSet();
+        AllMembers.ItemsSource=new[]{"全部干员"}.Concat(_names.OrderBy(n=>n,StringComparer.CurrentCulture)).ToArray();
+        AllMembers.SelectedIndex=0;
+        _coach = new(ops,ban,equipment);
         Mode.ItemsSource = new[] { "自动 · 跟随实战", "昆图斯 · 不稳定要素", "二本叙拉古 · 贾维",
             "铃兰叙拉古 · 御守之力", "坚雷 · 远见", "铃兰 · 大炎投资人", "铃兰 · 自动分流" };
         Mode.SelectedIndex = 0;
@@ -199,6 +262,9 @@ public partial class CoachView : UserControl
     {
         _recorded = false;
         _tracker.Reset();
+        _journal.Reset();
+        _stable.Reset();
+        Member.Text="";
         _followed=null;
         _promotedUntil=0;
         InventoryHint.Text="";
@@ -219,6 +285,8 @@ public partial class CoachView : UserControl
         _alternatives.Clear();
         _tracker.CancelSale();
         InventoryHint.Text="";
+        _locations.Clear();
+        _journal.Credit(_lastRound,[],false);
         _expiry.Stop();
         _shop = [];
         Used.IsChecked=false;
@@ -234,13 +302,14 @@ public partial class CoachView : UserControl
     {
         if (_coach == null) return;
         var original=items.ToArray();
-        var incoming = original.Where(x=>_names.Contains(x.Name))
+        var incoming = original.Where(x=>_names.Contains(x.Name) || _gear.Contains(x.Name))
             .Select(x=>new ShopItem { Name=x.Name, Price=x.Price }).ToArray();
         _shopAt = Environment.TickCount64;
         _expiry.Stop();
         if (incoming.Length > 0) _expiry.Start();
-        bool stateChanged=free!=_free || _fallback!=fallback || _onlyOperators!=(original.Length==incoming.Length);
-        _onlyOperators=original.Length==incoming.Length;
+        bool opsOnly=original.All(i=>_names.Contains(i.Name));
+        bool stateChanged=free!=_free || _fallback!=fallback || _onlyOperators!=opsOnly;
+        _onlyOperators=opsOnly;
         _free=free; _fallback=fallback;
         if (!stateChanged && _shop.Select(x=>(x.Name,x.Price)).SequenceEqual(incoming.Select(x=>(x.Name,x.Price)))) return;
         if (_shop.Length==3 && incoming.Length>0 && !_shop.Select(x=>x.Name).SequenceEqual(incoming.Select(x=>x.Name)) &&
@@ -273,7 +342,7 @@ public partial class CoachView : UserControl
     private void Changed(object sender, RoutedEventArgs e) => Render();
     private void ClearFields() => Round.Text = Level.Text = Money.Text = Cost.Text = Cards.Text = Hand.Text =
         Inv.Text = Vision.Text = Speed.Text = Recruits.Text = Free.Text = Rolls.Text =
-        Archetto.Text = Pepe.Text = Warfarin.Text = Transfers.Text = SmallStacks.Text = "";
+        Archetto.Text = Pepe.Text = Warfarin.Text = Transfers.Text = PairGear.Text = SmallStacks.Text = "";
     private void ClearManual(object sender, RoutedEventArgs e)
     {
         _busy = true;
@@ -318,9 +387,13 @@ public partial class CoachView : UserControl
         }
         ShopItem[] shop = replay || Environment.TickCount64 - _shopAt >= 5000 ? [] : _shop;
         if (!string.IsNullOrWhiteSpace(Cards.Text))
-            shop = Parse(Cards.Text).Where(n=>n!="-").Select(n=>new ShopItem {Name=n}).ToArray();
+            shop = Parse(Cards.Text).Where(n=>n!="-").Select(n=>{
+                var parts=n.Replace('＝','=').Split('=');
+                int price=parts.Length==2 && int.TryParse(parts[1],out int k) && k is >=1 and <=99?k:0;
+                return new ShopItem {Name=parts[0],Price=price};
+            }).ToArray();
         foreach (var n in shop.Select(x=>x.Name).Concat(pool.Owned).Distinct())
-            if (!_names.Contains(n) || _ban.IsBanned(n)) warnings.Add("请核对 " + n);
+            if (!_gear.Contains(n) && (!_names.Contains(n) || _ban.IsBanned(n))) warnings.Add("请核对 " + n);
         bool simulate=!string.IsNullOrWhiteSpace(Hand.Text);
         var jobs=new Dictionary<string,string>();
         foreach(var raw in Parse(Transfers.Text))
@@ -352,12 +425,19 @@ public partial class CoachView : UserControl
                 stacks[parts[0]]=value;
             else warnings.Add("层数请写 灵巧=39");
         }
+        var pairs=new Dictionary<string,string>();
+        foreach(var raw in Parse(PairGear.Text))
+        {
+            var pair=raw.Replace('＝','=').Split('=');
+            if (pair.Length==2 && _jobMap.TryGetValue(pair[1],out var bond)) pairs[pair[0]]=bond;
+            else warnings.Add("搭配未采用 "+raw);
+        }
         var decisions=preview?_trial:_actions;
         var live=new LiveInputs(Read(Inv,Hundred.IsChecked==true?null:Auto("投资人"),0,9999,"投资人"),
             Read(Vision,Discount.SelectedIndex>0?null:Auto("远见"),0,9999,"远见"),
             Read(Speed,stacks.TryGetValue("迅捷",out int swift)?swift:null,0,9999,"迅捷"),Read(Recruits,null,0,999,"获得数"),Read(Free,null,0,99,"免费刷新")??0,
             Read(Archetto,null,0,999,"开技"),Read(Pepe,null,0,999,"触发"),elites,jobs,
-            simulate || replay ? null : _board,Read(Rolls,null,0,999,"总刷新数"),stacks,decisions);
+            simulate || replay ? null : _board,Read(Rolls,null,0,999,"总刷新数"),stacks,decisions,pairs,simulate || replay ? null : _locations) { ConfirmedHires=simulate || replay ? 0 : _journal.Total };
         var t = new Turn(round,level,money,cost,pool,shop,Used.IsChecked == true,Refresh.SelectedIndex,
             Pressure.IsChecked == true,reward,!replay && Level.Text.Length == 0 && hud?.UpgradeMaxed == true,
             Hundred.IsChecked == true,Discount.SelectedIndex,FocusBox.SelectedIndex > 0 ? FocusBox.SelectedItem as string : null,live);
@@ -383,6 +463,11 @@ public partial class CoachView : UserControl
         SkipButton.Content=a.Liquidate.Length>0?"保留这些牌":a.Offer!=null?"本轮跳过"+a.Offer:a.Cast!=null?"换个目标":"本轮留本";
         Reconsider.Visibility=changes?Visibility.Visible:Visibility.Collapsed;
         UndoButton.Visibility=!preview && _undoSales.Count>0?Visibility.Visible:Visibility.Collapsed;
+        Formation.Text=a.Formation;
+        Impact.Text=a.ShopImpact;
+        Gear.Text=a.Gear;
+        foreach (var block in new[]{Formation,Impact,Gear})
+            block.Visibility=block.Text.Length>0?Visibility.Visible:Visibility.Collapsed;
         Power.Text=a.Power;
         Power.Visibility=a.Power.Length>0?Visibility.Visible:Visibility.Collapsed;
         bool manual = new[]{Round,Level,Money,Cost,Cards,Hand}.Any(x=>x.Text.Length>0);
@@ -391,7 +476,7 @@ public partial class CoachView : UserControl
         Opening.Visibility=!selected.HasValue ? Visibility.Visible : Visibility.Collapsed;
         Direction.Text = a.Direction;
         Goals.Text = a.Progress;
-        Shelf.Text = shop.Length==0 ? "商店待识别" : (reward?"晋升三选一 · 免费  ":"商店  ")+string.Join("、",shop.Select(x=>x.Name));
+        Shelf.Text = shop.Length==0 ? "商店待识别" : (reward?"晋升三选一 · 免费  ":"商店  ")+string.Join("、",shop.Select(x=>x.Name+(_gear.Contains(x.Name)?x.Price>0?$"〔装 {x.Price}金〕":"〔装备〕":"")));
         var layers=replay || simulate ? "" : _tracker.Display(round);
         Layers.Text=layers.Length==0 ? "层数 · 等待顶部盟约栏连续可见" : "层数  "+layers;
         if (manual || Inv.Text.Length+Vision.Text.Length+Speed.Text.Length>0)
@@ -399,18 +484,21 @@ public partial class CoachView : UserControl
                 (Speed.Text.Length>0?"  手动迅捷 "+Speed.Text:"");
         string Format(string n)=>n+(pool.IsElite(n)?"★":"")+(pool.CountOf(n)>1?"×"+pool.CountOf(n):"");
         Held.Text=(simulate?"推演持有  ":"持有  ")+(pool.Owned.Count==0?"暂无记录":string.Join("、",pool.Owned.Select(Format)));
-        if (!Member.IsKeyboardFocusWithin && !Member.IsDropDownOpen)
-        {
-            var previous=Member.Text;
-            var current=_pool.Owned.ToArray();
-            if (Member.ItemsSource is not string[] old || !old.SequenceEqual(current))
+        var currentBoard=live.Board?.Round==round ? live.Board : null;
+        var seen=currentBoard?.Units.Where(u=>!u.NeedsReview && u.Name!=null &&
+            (!pool.ManualLimits.ContainsKey(u.Name) || pool.IsOwned(u.Name))).ToArray()??[];
+        var active=seen.Where(u=>!u.Mark.Slot.Bench).Select(u=>u.Name!).ToHashSet();
+        var reserve=seen.Where(u=>u.Mark.Slot.Bench).Select(u=>u.Name!).ToHashSet();
+        if (live.Locations!=null)
+            foreach(var (n,on) in live.Locations.Where(p=>pool.IsOwned(p.Key)))
             {
-                Member.ItemsSource=current;
-                Member.Text=previous;
+                (on?active:reserve).Add(n);
+                (on?reserve:active).Remove(n);
             }
-            if (a.Sale!=null && a.Sale!=_lastSuggestion && _pool.IsOwned(a.Sale)) Member.Text=a.Sale;
-            _lastSuggestion=a.Sale??"";
-        }
+        string Join(IEnumerable<string> names)=>string.Join("、",names.Select(n=>n+(live.Locations?.ContainsKey(n)==true?"*":"")));
+        var unknown=pool.Owned.Except(active).Except(reserve).ToArray();
+        BoardText.Text=(seen.Length==0 && live.Locations?.Count is not >0 && pool.Owned.Count>0?"未取得棋盘，暂按持有推演\n":"")+"上场  "+(active.Count>0?Join(active):"待确认")+"\n整备  "+(reserve.Count>0?Join(reserve):"—")+
+            (unknown.Length>0?"\n待定位  "+Join(unknown):"")+(live.Locations?.Count>0?"\n* 本轮手动校正":"");
         Next.Text=a.Steps.FirstOrDefault()??a.Buy;
         if (!PurchaseEnabled()) InventoryHint.Text="自动购买记录已关闭 · 可在设置中开启自动标记购买";
         else if (InventoryHint.Text.StartsWith("自动购买记录已关闭")) InventoryHint.Text="";
@@ -425,8 +513,9 @@ public partial class CoachView : UserControl
         Compare.Text=a.Comparison;
         if (simulate) InventoryHint.Text="当前手动推演，清除校正后恢复实时持有。";
         else if (InventoryHint.Text.StartsWith("当前手动推演")) InventoryHint.Text="";
-        Member.IsEnabled=!preview;
-        EditControls.IsEnabled=!preview;
+        Member.IsEnabled=!simulate && !replay;
+        EditControls.IsEnabled=!simulate && !replay;
+        ExitPreview.Visibility=simulate || replay ? Visibility.Visible : Visibility.Collapsed;
         Warnings.Text = string.Join(" · ",warnings.Distinct());
     }
 }

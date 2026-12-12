@@ -20,6 +20,31 @@ public partial class OcrScannerService : IDisposable
     public event Action<IReadOnlyList<ShopItem>,bool,bool,long,int>? CoachShelf;
     public event Action<int,IReadOnlyDictionary<string,int>,long,int>? CoachLayers;
     public Coach.StackReader? LayerReader { get; set; }
+    public HashSet<string> CoachEquipment {get;set;}=[];
+    private readonly Dictionary<string,(long At,int Price)> _gearPrice=[];
+    private async Task<IReadOnlyList<ShopItem>> PricedShelf(byte[] image,IReadOnlyList<ShopItem> cards,long tick)
+    {
+        if (!cards.Any(i=>CoachEquipment.Contains(i.Name))) return cards;
+        var xs=cards.Select(c=>c.OcrRegion.X).Order().ToArray();
+        double pitch=_shopReader.CoachCardPitch;
+        if (pitch==0 && xs.Length>1) pitch=xs.Zip(xs.Skip(1),(l,r)=>r-l).Min();
+        if (pitch is <.055 or >.215) return cards;
+        // Copy offers so price sampling never changes purchase detection evidence.
+        var priced=new List<ShopItem>();
+        foreach(var card in cards)
+        {
+            if (card.Price>0 || !CoachEquipment.Contains(card.Name)) { priced.Add(card); continue; }
+            var key=RunRevision+"@"+card.Name+"@"+Math.Round(card.OcrRegion.X,2);
+            if (_gearPrice.Count>100) _gearPrice.Clear();
+            if (!_gearPrice.TryGetValue(key,out var last) || tick-last.At>2000)
+            {
+                int price=await _shopReader.ReadOfferPriceAsync(image,card,pitch);
+                _gearPrice[key]=last=(tick,price is >=1 and <=9?price:0);
+            }
+            priced.Add(new ShopItem{Name=card.Name,Price=last.Price,Id=card.Id,OcrRegion=card.OcrRegion});
+        }
+        return priced;
+    }
     private long _lastLayers;
     private int _layersBusy;
     public event Action<LiveRoster,int?,long,int>? CoachBoard;
@@ -702,7 +727,7 @@ public partial class OcrScannerService : IDisposable
             if (!catchingUp && runRevision==RunRevision)
             {
                 bool fallback=rawItems.Count==0 && _shopReader.PossibleReward.Count==3;
-                CoachShelf?.Invoke(fallback?_shopReader.PossibleReward:rawItems,
+                CoachShelf?.Invoke(fallback?_shopReader.PossibleReward:await PricedShelf(shopFrame,rawItems,frameTick),
                     _shopReader.FreePrices,fallback,captureRevision,runRevision);
                 PublishShopItems(rawItems);
             }

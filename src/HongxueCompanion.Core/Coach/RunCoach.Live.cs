@@ -8,7 +8,11 @@ public sealed record LiveInputs(int? Investment = null, int? Vision = null, int?
     int? Recruits = null, int Free = 0, int? Casts = null, int? Controls = null,
     int? EliteWarfarins = null, IReadOnlyDictionary<string,string>? Transfers = null,
     LiveRoster? Board = null, int? Rolls = null,
-    IReadOnlyDictionary<string,int>? Stacks=null, Decisions? Actions=null);
+    IReadOnlyDictionary<string,int>? Stacks=null, Decisions? Actions=null,
+    IReadOnlyDictionary<string,string>? GearPairs=null, IReadOnlyDictionary<string,bool>? Locations=null)
+{
+    public int ConfirmedHires {get;init;}
+}
 
 public sealed partial class RunCoach
 {
@@ -26,7 +30,7 @@ public sealed partial class RunCoach
         readonly int observed;
         public string Placement => string.Join("\n",positions.Distinct());
         public string Comparison => string.Join("\n",notes.Distinct());
-        public bool BoardKnown => units.Count>0;
+        public bool BoardKnown => units.Count>0 || x.Locations?.Count>0;
         bool Sir => route is Route.Chiave or Route.Siracusa;
         bool Bell => route is Route.Siracusa or Route.Suzuran;
         bool Grow => t.Round<14;
@@ -60,10 +64,13 @@ public sealed partial class RunCoach
             c=coach; route=id; t=turn; x=t.Live ?? new();
             hand=new(owned); shelf=offers.Select(o=>o.Name).Where(n=>t.Reward || x.Actions?.Passed.Contains(n)!=true && x.Actions?.Sold.Contains(n)!=true).ToHashSet();
             var board=x.Board?.Round==t.Round ? x.Board : null;
-            units=board?.Units.Where(u=>!u.NeedsReview && u.Name!=null && c.Ok(u.Name)).ToList() ?? [];
-            observed=board?.Bought.Count ?? 0;
+            units=board?.Units.Where(u=>!u.NeedsReview && u.Name!=null && c.Ok(u.Name) && (!t.Pool.ManualLimits.ContainsKey(u.Name) || t.Pool.IsOwned(u.Name))).ToList() ?? [];
+            observed=Math.Max(board?.Bought.Count ?? 0,x.ConfirmedHires);
             hand.UnionWith(units.Select(u=>u.Name!));
-            field=BoardKnown ? units.Where(u=>!u.Mark.Slot.Bench).Select(u=>u.Name!).ToHashSet() : hand;
+            field=units.Count>0 ? units.Where(u=>!u.Mark.Slot.Bench).Select(u=>u.Name!).ToHashSet() : x.Locations?.Count>0 ? [] : new(hand);
+            if (x.Locations!=null)
+                foreach(var (name,deployed) in x.Locations.Where(e=>hand.Contains(e.Key)))
+                    if (deployed) field.Add(name); else field.Remove(name);
             if (board?.Units.Count>units.Count || board?.Unlocated.Count>0)
                 notes.Add("棋盘有待确认位置，请先核对人数。");
             if (x.Transfers!=null)

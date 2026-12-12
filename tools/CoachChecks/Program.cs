@@ -240,7 +240,7 @@ Check(donated.Steps.First().Contains("诗怀雅") && donated.Steps.All(step=>!st
     var trans=coach.Evaluate(Suzuran,Sample(8,5,"黍 锏 仇白") with {Live=new(Stacks:new Dictionary<string,int>{{"灵巧",33}},Transfers:new Dictionary<string,string>{{"锏","灵巧"}})});
     Check(trans.Cast=="锏" && trans.Skill.Contains("跨 40"),"job adds effective combat layers "+trans.Skill);
     var partner=coach.Evaluate(Suzuran,Sample(8,5,"截云","灰喉") with {Live=new(Stacks:new Dictionary<string,int>{{"精准",50}})});
-    Check(partner.Offer=="灰喉" && partner.Power.Contains("第 2 名精准"),"activate accumulated precision "+partner.Power);
+    Check(partner.Offer=="灰喉" && partner.Power.Contains("开 2精准"),"activate accumulated precision "+partner.Power);
 }
 // Board history with unlocated members, duplicate samples, delayed wallet and merges.
 {
@@ -276,6 +276,89 @@ Check(donated.Steps.First().Contains("诗怀雅") && donated.Steps.All(step=>!st
     sp.SetCount("慕斯",1); sp.SetCount("铸铁",1);
     Observe(1,2,"慕斯","渡桥","铸铁"); Observe(500,3,"渡桥","铸铁"); Observe(900,5,"渡桥");
     Check(Observe(1400,5,"渡桥").Count==2,"two sales with different prices");
+}
+// QuinCoach 0.5. Equipment uses the same catalogue and money as the sidebar.
+{
+    var equipment=JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"equipment.json")))
+        .RootElement.GetProperty("equipment").Deserialize<Equipment[]>()!;
+    var bot=new RunCoach(ops,bans,equipment);
+    Turn Store(Turn turn,string name,int price)=>turn with {Shop=[..turn.Shop,new ShopItem{Name=name,Price=price}]};
+    var second=bot.Evaluate(Suzuran,Sample(5,3,"截云","折光"));
+    Check(second.Purchase=="折光" && second.ShopImpact.Contains("开 2精准") && second.ShopImpact.Contains("精准 +3"),"two without OCR "+second.ShopImpact);
+    var third=bot.Evaluate(Suzuran,Sample(6,4,"截云 折光","伺夜"));
+    Check(third.Purchase=="伺夜" && third.ShopImpact.Contains("开 3精准") && third.ShopImpact.Contains("30%") && third.ShopImpact.Contains("上限"),"third with production "+third.ShopImpact);
+    var ongoing=bot.Evaluate(Suzuran,Sample(8,5,"截云 折光 伺夜","迷迭香"));
+    Check(ongoing.Purchase=="迷迭香" && ongoing.ShopImpact.Contains("精准 +10") && !ongoing.ShopImpact.Contains("开 4精准"),"farm existing bond");
+    var noShop=bot.Evaluate(Suzuran,Sample(4,2,"截云"));
+    Check(noShop.Formation.Contains("开 2精准") && noShop.Formation.Contains("折光"),"find sources without shelf");
+    var held=Sample(7,4,"截云 折光 华法琳","灰喉") with {Live=new(Board:new LiveRoster("m",7,[Unit("截云",0,0),Unit("折光",0,-1)]))};
+    var here=bot.Evaluate(Suzuran,held);
+    Check(here.Formation.Contains("已有折光") && !here.ShopImpact.Contains("开 2精准"),"use bench first");
+    var moved=bot.Evaluate(Suzuran,held with {Live=held.Live! with {Locations=new Dictionary<string,bool>{{"折光",true}}}});
+    Check(moved.ShopImpact.Contains("开 3精准"),"manual deployment overrides bench "+moved.ShopImpact);
+    var reversed=bot.Evaluate(Suzuran,held with {Live=held.Live! with {Locations=new Dictionary<string,bool>{{"截云",false}}}});
+    Check(!reversed.ShopImpact.Contains("开 2精准"),"manual bench overrides field");
+    var duplicate=bot.Evaluate(Suzuran,Sample(5,3,"截云 截云","折光"));
+    Check(duplicate.ShopImpact.Contains("开 2精准") && !duplicate.ShopImpact.Contains("开 3精准"),"different names only");
+    var transfer=bot.Evaluate(Suzuran,Sample(6,4,"截云 拜松","折光") with {Live=new(Transfers:new Dictionary<string,string>{{"拜松","精准"}})});
+    Check(transfer.ShopImpact.Contains("开 3精准"),"transfer changes next count");
+    var weight=Sample(8,5,"华法琳 卡达 渡桥 寒檀","仇白 黍") with {Live=new(Vision:78,Stacks:new Dictionary<string,int>{{"灵巧",46}})};
+    var economy=bot.Evaluate(Suzuran,weight);
+    var tempo=bot.Evaluate(Suzuran,weight with {Pressure=true});
+    Console.WriteLine("vs "+economy.Offer+" / "+tempo.Offer+" "+economy.ShopImpact);
+    Check(economy.ShopImpact.Contains("每层仍加 1 攻速") && economy.ShopImpact.Contains("整十可得 2 金"),"ongoing speed versus economy");
+    Check(economy.Offer=="黍" && tempo.Offer=="仇白","pressure favors fight over next discount");
+    Check(bot.Evaluate(DurNar,Sample(11,6,"蕾缪安 空弦 华法琳")).Formation.Contains("蕾缪安 · 精准、迅捷"),"late scaling");
+    var gearCase=Store(Sample(8,5,"空弦 华法琳","",5),"萨尔贡浓茶",2);
+    var tea=bot.Evaluate(DurNar,gearCase);
+    Check(tea.EquipmentPurchase=="萨尔贡浓茶" && tea.Gear.Contains("空弦") && tea.Steps.Any(s=>s.Contains("余 3 金")),"sp equipment "+tea.Gear);
+    var unknown=bot.Evaluate(DurNar,Store(Sample(8,5,"空弦 华法琳"),"萨尔贡浓茶",0));
+    Check(unknown.EquipmentPurchase==null && unknown.Gear.Contains("核价"),"zero price unknown");
+    var preserve=bot.Evaluate(Suzuran,Store(Sample(6,3,"截云","折光",8,5),"精准狙击镜",3));
+    Check(preserve.Purchase=="折光" && preserve.WillLevel && preserve.EquipmentPurchase==null,"upgrade budget");
+    var skip=bot.Evaluate(Chiave,Store(Sample(5,2,"伺夜","",4),"动能单手弩",2));
+    Check(skip.EquipmentPurchase==null,"low roll budget");
+    var defense=bot.Evaluate(Suzuran,Store(Store(Sample(5,3,"拜松 截云","",4) with {Pressure=true},"精准狙击镜",2),"坚守盾牌",2));
+    Check(defense.EquipmentPurchase=="坚守盾牌" && defense.Gear.Contains("拜松"),"pressure tank");
+    Check(bot.Evaluate(Suzuran,Store(Sample(11,5,"夕 截云"),"精打细算玩偶",2)).EquipmentPurchase==null,"late economy");
+    Check(bot.Evaluate(Siracusa,Store(Sample(10,5,"伺夜 伺夜"),"拟态物质",3)).Gear.Contains("伺夜"),"merge gear");
+    Check(bot.Evaluate(Siracusa,Store(Sample(10,5,"伺夜"),"变形同构体",3)).EquipmentPurchase==null,"no assumed transfer");
+    Check(bot.Evaluate(DurNar,Store(gearCase with {Reward=true},"博士投影",1)).Gear=="","reward gate");
+    // A missing name on an occupied slot can be recovered briefly. Never add a missing slot.
+    var stabilizer=new CoachRoster();
+    LiveRoster ReadScene(int ms,LiveUnit[] units,bool own=true)
+    {
+        var snap=new FieldObservation(Guid.Empty,new SampleFrame(DateTimeOffset.FromUnixTimeMilliseconds(ms),"",[]),"m",7,units,[]){PersonalBoard=own};
+        return new("m",7,units){Observations=[snap]};
+    }
+    var knownUnit=Unit("截云",1,1);
+    var unidentified=knownUnit with {Name=null,Final=false};
+    stabilizer.Display(ReadScene(100,[knownUnit]),held.Pool);
+    Check(stabilizer.Display(ReadScene(800,[unidentified]),held.Pool)!.Units[0].Name=="截云","short flicker");
+    Check(stabilizer.Display(ReadScene(900,[unidentified],false),held.Pool)==null,"no enemy board");
+    Check(stabilizer.Display(ReadScene(1100,[unidentified with {Id=7}]),held.Pool)!.Units[0].Name==null,"same slot different unit");
+    Check(stabilizer.Display(ReadScene(1200,[unidentified]),new DeployPoolState())!.Units[0].Name==null,"manual removal wins");
+    Check(stabilizer.Display(ReadScene(2900,[unidentified]),held.Pool)!.Units[0].Name==null,"expire previous identity");
+    Check(stabilizer.Display(ReadScene(3000,[]),held.Pool)!.Units.Count==0,"never fabricate occupancy");
+    var repeat=bot.Evaluate(Suzuran,Sample(6,4,"截云 雪猎","雪猎"));
+    Check(repeat.Purchase=="雪猎" && repeat.ShopImpact.Contains("精准 +4") && !repeat.ShopImpact.Contains("开 3精准"),"repeat procurement");
+    var faced=bot.Evaluate(Suzuran,Sample(6,4,"截云 折光","灰喉") with {Live=new(Locations:new Dictionary<string,bool>{{"截云",true}})});
+    Check(faced.Formation.Contains("已有折光"),"only manual card deployed");
+    var home=bot.Evaluate(Suzuran,Sample(6,4,"截云 折光","灰喉") with {Live=new(Locations:new Dictionary<string,bool>{{"截云",false},{"折光",false}})});
+    Check(!home.ShopImpact.Contains("开 3精准"),"zero deployed");
+    var missingPrice=bot.Evaluate(DurNar,Store(Sample(7,4,"空弦 华法琳","",null),"可靠怀表",2));
+    Check(missingPrice.EquipmentPurchase==null && missingPrice.Gear.Contains("余额"),"no spend for missing wallet");
+    var sameBudget=bot.Evaluate(DurNar,Store(Sample(7,4,"空弦 华法琳","折光",5,5),"萨尔贡浓茶",2));
+    Check(sameBudget.Purchase=="折光" && sameBudget.EquipmentPurchase=="萨尔贡浓茶" && sameBudget.Steps.Last().Contains("余 0"),"integrated debit");
+    var matching=bot.Evaluate(Suzuran,Store(Sample(11,6,"夕","",4) with {Live=new(GearPairs:new Dictionary<string,string>{{"夕","精准"}})},"变形同构体",3));
+    Check(matching.EquipmentPurchase=="变形同构体" && matching.Gear.Contains("转精准"),"matching partner gear");
+    var book=new CoachPurchases();
+    Check(book.Credit(4,["截云"],true).Length==1 && book.Credit(4,["截云"],false).Length==0 && book.Total==1,"board first");
+    Check(book.Credit(4,["截云","拜松"],false).Length==2 && book.Credit(4,["截云","截云","拜松"],true).Length==0 && book.Total==3,"two sources with copies");
+    Check(book.Credit(4,["截云","截云","拜松"],true).Length==0,"same frame");
+    Check(book.Credit(5,["截云"],true).Length==1 && book.Total==1 && book.Credit(4,["拜松"],true).Length==0,"reset and old events");
+    book.Reset();
+    Check(book.Total==0,"purchase journal reset");
 }
 bans.SetBans(valid);
 Check(coach.Rank().All(x=>!x.Viable),"no automatic fallback");

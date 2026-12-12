@@ -78,7 +78,8 @@ public sealed partial class RunCoach
                 bool cross=baseline<target && end>=target;
                 int points=cross ? 86 : (int)Math.Round(6d*gain/(1+baseline/35d));
                 if (t.Pressure && b is "坚守" or "不屈" or "聚合") points+=32;
-                if (baseline>=target) points/=6;
+                if (baseline>=target)
+                    points=b=="灵巧" ? (int)Math.Ceiling(50d*gain/(110+baseline))*(t.Pressure?4:1) : points/3;
                 bonus+=points;
                 reasons.Add($"{b} {known}"+(baseline>known?$" +休整 {baseline-known}":"")+
                     $" +{gain} → {end}"+(cross?$"，跨 {target} 层":""));
@@ -127,27 +128,6 @@ public sealed partial class RunCoach
             return 0;
         }
 
-        private (int Score,string? Why) Partner(string n)
-        {
-            if (hand.Contains(n)) return (0,null);
-            int total=0;
-            string? reason=null;
-            foreach(var b in Small.Where(b=>c.Has(n,b) && !c._ban.IsCovenantBanned(b)))
-            {
-                int? value=Current(b);
-                int count=Count(b);
-                if (value==null || value<=0 || count==0) continue;
-                bool third=count==2 && b is "精准" or "聚合" or "坚守" or "不屈" or "助力" or "奥术";
-                if (count!=1 && !third) continue;
-                int priority=(count==1?22:12)+Math.Min(50,value.Value);
-                if (value>=Threshold(b)) priority+=42;
-                if (t.Pressure && b is "坚守" or "聚合") priority+=30;
-                total+=priority;
-                reason=$"可补第 {count+1} 名{b}，已有 {value} 层，{Stat(b,value.Value)}";
-            }
-            return (total,reason);
-        }
-
         private string? RestBreakpoint(string n)
         {
             if (hand.Contains(n) || !Grow) return null;
@@ -164,26 +144,29 @@ public sealed partial class RunCoach
 
         public Plan BattlePlan(Plan p)
         {
+            SetGoals(p);
             var added=new List<string>();
+            if (carry!="") added.Add(carry);
             if (Grow && (t.Round<=5 || Small.Count(Enabled)>=2 || t.Pool.CountOf("镜匠")==2))
                 added.Add("镜匠");
             foreach(var n in shelf.Order(StringComparer.Ordinal))
             {
-                if (RestBreakpoint(n)!=null || Partner(n).Score>=30 || t.Round<=4 && OpeningWeight(n)>0 ||
+                if (RestBreakpoint(n)!=null || Partner(n).Score>0 || t.Round<=4 && OpeningWeight(n)>0 ||
                     Bell && Marginal(n,Times).Score>=60) added.Add(n);
             }
-            return p with {Order=[..p.Order,..added],Keep=[..p.Keep,"镜匠"]};
+            return p with {Order=[..p.Order,..added],Keep=[..p.Keep,"镜匠",..finishers]};
         }
         public int BattleWeight(string n)
         {
             int gain=Bell && !hand.Contains(n) ? Marginal(n,Times).Score : 0;
-            return OpeningWeight(n)+Partner(n).Score+gain+(RestBreakpoint(n)!=null?62:0);
+            int core=finishers.Contains(n) && !hand.Contains(n) && t.Round>=7 ? n==carry ? 72:32 : 0;
+            return OpeningWeight(n)+Math.Min(t.Round<=3 ? 35 : 100,Partner(n).Score)+core+gain+(RestBreakpoint(n)!=null?62:0);
         }
         public string? BattleReason(string n)
         {
             if (n=="镜匠" && t.Pool.CountOf(n)==2) return "晋升后可留整备区，休整结束仍给已激活小盟约各 +1";
             if (n=="镜匠") return MissingTank?"前期补挡三与群攻，兼叠已激活小盟约":"兼顾战力和已激活小盟约";
-            if (RestBreakpoint(n) is string rest) return rest;
+            if (RestBreakpoint(n) is string rest) return rest+(Partner(n).Why is string extra ? "，"+extra : "");
             if (Partner(n).Why is string why) return why;
             if (Bell && Marginal(n,Times) is {Score:>0} benefit) return benefit.Why;
             return null;

@@ -22,6 +22,7 @@ public sealed class ShopReader(IOcrEngine engine, IReadOnlyList<string> catalogN
     public bool IsShopOpen { get; private set; }
     public string DiagnosticText { get; private set; } = "";
     private (double X, double Y, double Width, double Height) _controlRegion;
+    internal double CoachCardPitch => _cardSlots.Length==0?0:_cardSlots[0].Width;
     private (double Left, double Width)[] _cardSlots = [];
     private readonly Dictionary<(int Width, int Height, GameShopTheme Theme), (int Top, int Bottom)> _nameBands = [];
 

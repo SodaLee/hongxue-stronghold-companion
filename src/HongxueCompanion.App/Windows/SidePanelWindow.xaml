@@ -215,7 +215,7 @@
             <Grid>
                 <TabControl x:Name="MainTabs" Style="{StaticResource DarkTabControl}" SelectionChanged="OnMainTabChanged">
                     <!-- 图鉴 -->
-                    <TabItem x:Name="CodexTab" Header="图鉴" Tag="{StaticResource IconCodex}" HorizontalContentAlignment="Stretch">
+                    <TabItem Visibility="Collapsed" x:Name="CodexTab" Header="图鉴" Tag="{StaticResource IconCodex}" HorizontalContentAlignment="Stretch">
                         <DockPanel Background="{DynamicResource PanelBackgroundBrush}">
                             <Border DockPanel.Dock="Top" Padding="10,10,10,0">
                                 <ListBox x:Name="CodexSegment" Style="{StaticResource SegmentedListBox}" HorizontalAlignment="Stretch"
@@ -266,11 +266,11 @@
                             </Grid>
                         </DockPanel>
                     </TabItem>
-                    <TabItem Header="追踪" Tag="{StaticResource IconTracking}">
+                    <TabItem Header="运营" Tag="{StaticResource IconTracking}">
                         <views:TrackingView x:Name="TrackingView" />
                     </TabItem>
                     <!-- 阵容: saved lineups (search / 筛选 / 本局推荐) and the planner behind one segment -->
-                    <TabItem x:Name="LineupsTab" Header="阵容" Tag="{StaticResource IconLineups}">
+                    <TabItem Visibility="Collapsed" x:Name="LineupsTab" Header="阵容" Tag="{StaticResource IconLineups}">
                         <DockPanel Background="{DynamicResource PanelBackgroundBrush}">
                             <Border DockPanel.Dock="Top" Padding="10,10,10,0">
                                 <ListBox x:Name="LineupsSegment" Style="{StaticResource SegmentedListBox}" HorizontalAlignment="Stretch"
@@ -297,7 +297,7 @@
                             </Grid>
                         </DockPanel>
                     </TabItem>
-                    <TabItem x:Name="RunInfoTab" Header="对局信息" Tag="{StaticResource IconEnemy}">
+                    <TabItem Visibility="Collapsed" x:Name="RunInfoTab" Header="对局信息" Tag="{StaticResource IconEnemy}">
                         <DockPanel Background="{DynamicResource PanelBackgroundBrush}">
                             <Border DockPanel.Dock="Top" Padding="10,10,10,0">
                                 <ListBox x:Name="RunInfoSegment" Style="{StaticResource SegmentedListBox}" HorizontalAlignment="Stretch"
@@ -478,7 +478,7 @@
                                 </Border>
 
                                 <TextBlock Text="游戏开始" Style="{StaticResource SettingsCaption}" />
-                                <Border x:Name="GameStartCard" Style="{StaticResource SettingsCard}">
+                                <Border x:Name="GameStartCard" Visibility="Collapsed" Style="{StaticResource SettingsCard}">
                                     <StackPanel>
                                         <DockPanel>
                                             <CheckBox x:Name="GameStartAutoNavigateToggle" DockPanel.Dock="Right" Style="{StaticResource SwitchToggle}"

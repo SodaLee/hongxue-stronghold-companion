@@ -16,6 +16,9 @@ public sealed class ShopReader(IOcrEngine engine, IReadOnlyList<string> catalogN
     private readonly string[] _names = catalogNames.OrderByDescending(n => n.Length).ToArray();
     private volatile GameShopTheme _theme = GameShopTheme.Terminal;
     public GameShopTheme Theme { get => _theme; set => _theme = value; }
+    // QuinCoach 0.3: keep a separate, tightly aligned reward row for overlays without 收起.
+    internal IReadOnlyList<ShopItem> PossibleReward { get; private set; } = [];
+    internal bool FreePrices { get; private set; }
     public bool IsShopOpen { get; private set; }
     public string DiagnosticText { get; private set; } = "";
     private (double X, double Y, double Width, double Height) _controlRegion;
@@ -26,6 +29,8 @@ public sealed class ShopReader(IOcrEngine engine, IReadOnlyList<string> catalogN
         byte[] screenshot, int width, int height, IReadOnlyList<string> trackedNames)
     {
         IsShopOpen = false;
+        PossibleReward=[];
+        FreePrices=false;
         DiagnosticText = "";
         if (trackedNames.Count == 0)
             return [];
@@ -76,6 +81,15 @@ public sealed class ShopReader(IOcrEngine engine, IReadOnlyList<string> catalogN
         var texts = (await engine.RecognizeRegionAsync(encoded, 0, 0, strip.Width, strip.Height)).ToList();
         DiagnosticText = $"{(compact ? "紧凑名称带" : "底部区域放大图")} {strip.Width}x{strip.Height}；坐标相对于放大图；原图底部起点 y={canvasTop}：\n" +
             string.Join("\n", texts.Select(t => $"{t.Text} @ {t.Box}"));
+        FreePrices=texts.Count(t=>t.Text.Trim() is "0" or "免费")>=3;
+        if (!compact)
+        {
+            var row=MatchNames(texts,width,height,canvasTop,_names)
+                .Where(o=>o.OcrRegion.Y>.85).OrderBy(o=>o.OcrRegion.X).ToArray();
+            if (row.Length==3 && row.Max(o=>o.OcrRegion.Y)-row.Min(o=>o.OcrRegion.Y)<.025 &&
+                row.Zip(row.Skip(1),(a,b)=>b.OcrRegion.X-a.OcrRegion.X).All(d=>d>.045 && d<.25))
+                PossibleReward=row;
+        }
         var control = texts.FirstOrDefault(t => t.Text.Contains("收起", StringComparison.Ordinal)
             && t.Box.X + t.Box.W > width * 1.6);
         if (control is null && compact) return null;

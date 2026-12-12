@@ -136,7 +136,7 @@
 
     <DockPanel>
         <!-- 购买清单 / 站位 / 地图模拟 -->
-        <ListBox x:Name="TrackingPageList" DockPanel.Dock="Top" Margin="10,10,10,0" Style="{StaticResource SegmentedListBox}"
+        <ListBox Visibility="Collapsed" x:Name="TrackingPageList" DockPanel.Dock="Top" Margin="10,10,10,0" Style="{StaticResource SegmentedListBox}"
                  SelectionChanged="OnTrackingPageChanged" SelectedIndex="0">
             <ListBox.ItemsPanel>
                 <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>

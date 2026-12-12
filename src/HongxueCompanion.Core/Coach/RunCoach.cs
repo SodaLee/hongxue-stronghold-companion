@@ -17,7 +17,10 @@ public sealed record Turn(int Round, int Level, int? Money, int? Upgrade, Deploy
     string? Focus = null, LiveInputs? Live = null);
 public sealed record Advice(string Direction, string Progress, string Buy, string Sell, string Upgrade,
     string Skill, string Targets, string? Purchase = null, string? Sale = null, string? Cast = null,
-    string Placement = "", string Comparison = "");
+    string Placement = "", string Comparison = "")
+{
+    public string[] Steps { get; init; } = [];
+}
 
 /// <summary>Read-only evaluation of the same catalogue, bans and inventory as the sidebar.</summary>
 public sealed partial class RunCoach
@@ -83,7 +86,8 @@ public sealed partial class RunCoach
     public Advice Evaluate(Route route, Turn t)
     {
         var fit = Rank().Single(x => x.Route == route);
-        if (!fit.Viable)
+        // A manually chosen Suzuran can still trigger gain traits without investors.
+        if (!fit.Viable && !(route==Route.Suzuran && !_ban.IsCovenantBanned("炎") && Supply("炎")>=3))
             return new("这条路线受限", fit.Reason, "请先核对禁用或改选路线", "保留现有干员", "暂停判断", "暂停判断", "查看开局排名");
         if (t.Round is < 1 or > 15)
             return new("等待回合识别", fit.Reason, "展开商店，或手动选择回合", "暂不卖牌", "等待回合", "等待回合", fit.Label);
@@ -123,13 +127,42 @@ public sealed partial class RunCoach
             return Has(n,"远见") ? Math.Max(1, basic - Math.Clamp(live?.Discount ?? t.ForesightDiscount,0,2)) : basic;
         }
         var best = wanted.FirstOrDefault();
+        if (t.Reward && best==null)
+            best=offers.OrderByDescending(o=>Pair(o.Name)).ThenByDescending(o=>Closing(o.Name))
+                .ThenByDescending(o=>_ops[o.Name].Tier).Select(o=>o.Name).FirstOrDefault();
         if (live != null && t.Pressure && best != null && t.Money < Price(best))
             best = wanted.FirstOrDefault(n=>Price(n)<=t.Money) ?? best;
-        bool shortfall = best != null && t.Money < Price(best);
-        bool levelFirst = best != null && Pair(best) && !t.Pressure && !t.Maxed && !t.Reward && live?.BeforeShop(best)!=true
-            && t.Level > 0 && t.Level < plan.Level && t.Level < 5 && t.Round < 14
-            && t.Money >= Price(best) + t.Upgrade;
-        string? purchase = shortfall ? null : best;
+        int cost=best==null ? 0 : Price(best);
+        var protectedNames=plan.Core.Concat(plan.Keep).ToHashSet();
+        var (initialSkill,initialCast)=route is Route.Quintus or Route.Chiave
+            ? Skill(route,t,owned,protectedNames) : live!.Select(best,t.Money<cost?best:null);
+        bool Safe(string n) => !protectedNames.Contains(n) && n!=best && n!=initialCast && !t.Pool.IsElite(n)
+            && live?.Protect(n)!=true && t.Live?.Transfers?.ContainsKey(n)!=true
+            && t.Pool.CountOf(n)==1 && (_ops[n].Tier<=3 || SaleValue(n)>1)
+            && !(t.Live?.Board is { } b && b.Round==t.Round && b.Units.Count>0 &&
+                (!b.Units.Any(u=>u.Name==n && u.Mark.Slot.Bench && !u.NeedsReview) ||
+                 b.Units.Any(u=>u.Name==n && !u.Mark.Slot.Bench)))
+            && !plan.Goals.Any(g=>Has(n,g.Bond) && Count(g.Bond)<=g.Need)
+            && !_ops[n].AdditionalCovenants.Concat(_ops[n].CoreCovenants)
+                .Any(b=>_ops[n].CoreCovenants.Contains(b) ? Count(b) is 3 or 6 : Count(b) is 2 or 3);
+        var spare=t.Pressure || t.Reward ? [] : owned.Where(n=>!order.Contains(n) && Safe(n))
+            .OrderBy(n=>_ops[n].Tier).ThenBy(n=>n,StringComparer.Ordinal).ToArray();
+        bool levelDue=!t.Pressure && !t.Maxed && !t.Reward && t.Level>0 && t.Level<plan.Level &&
+            t.Round<14 && t.Upgrade.HasValue && t.Money.HasValue;
+        bool pair=best!=null && Pair(best);
+        bool canFirst=pair && t.Level<5 && live?.BeforeShop(best!)!=true;
+        int priceToLevel=levelDue && (!pair || canFirst) ? t.Upgrade!.Value : 0;
+        int deficit=cost+priceToLevel-(t.Money??int.MaxValue);
+        bool coin=initialCast=="诗怀雅" && deficit>0;
+        bool tin=initialCast=="锡人" && best!=null && live?.BeforeShop(best)==true;
+        string[] sales=coin ? [] : Raise(deficit,spare);
+        if (!coin && sales.Length==0 && t.Money<cost) sales=Raise(cost-t.Money.Value,spare);
+        int proceeds=sales.Sum(SaleValue);
+        int? available=t.Money+proceeds;
+        bool shortfall=best!=null && available<cost;
+        bool upgradeNow=levelDue && (!pair || canFirst) && available>=cost+t.Upgrade;
+        bool levelFirst=canFirst && upgradeNow;
+        string? purchase=shortfall ? null : best;
         var reason = best == null ? "" : live?.Reason(best) is string why && !Pair(best) ? why : Pair(best) ? "第三张，晋升后先领奖" :
             Closing(best) ? "可补齐盟约人数" : plan.Core.Contains(best) ? "核心位" :
             owned.Contains(best) ? "留对子" : "补位";
@@ -140,35 +173,33 @@ public sealed partial class RunCoach
               $"{(levelFirst ? "先升本再买" : t.Money == null ? "核价后考虑" : "先买")}{best} · {reason} · 约 {Price(best)} 金";
         if (purchase!=null && live?.BeforeShop(purchase)==true && !t.Reward)
             buy=$"先御守锡人过百，再买{purchase} · {reason} · 约 {Price(purchase)} 金";
-        if (live != null && wanted.Count>1 && purchase!=null && t.Money.HasValue && !t.Reward)
+        if (live != null && wanted.Count>1 && sales.Length==0 && !coin && purchase!=null && t.Money.HasValue && !t.Reward)
         {
             var alternative=wanted.First(n=>n!=purchase);
             int left=t.Money.Value-Price(purchase)-(levelFirst?t.Upgrade??0:0);
             buy+=$"。余 {left} 金，"+(left<Price(alternative) ? $"再拿{alternative}差 {Price(alternative)-left} 金" :
                 $"可负担{alternative}，先按买后局面重算");
         }
-        if (live == null && wanted.Count > 1 && best==wanted[0] && !t.Pressure && route != Route.Chiave && !t.Reward && !shortfall && !Pair(best!)
-            && t.Level >= plan.Level && t.Money >= Price(best!)+Price(wanted[1]))
-            buy += $"。再买{wanted[1]}，预计余 {t.Money-Price(best!)-Price(wanted[1])} 金";
-        var protectedNames = plan.Core.Concat(plan.Keep).ToHashSet();
-        bool Safe(string n) => live?.Protect(n) != true && !protectedNames.Contains(n) && n != best && !t.Pool.IsElite(n)
-            && t.Pool.CountOf(n) == 1 && _ops[n].Tier <= 3
-            && !plan.Goals.Any(g => Has(n,g.Bond) && Count(g.Bond) <= g.Need)
-            && !_ops[n].AdditionalCovenants.Concat(_ops[n].CoreCovenants)
-                .Any(b => _ops[n].CoreCovenants.Contains(b) ? Count(b) is 3 or 6 : Count(b) is 2 or 3);
-        string? sale = t.Pressure || t.Reward ? null :
-            owned.Where(n => !order.Contains(n) && Safe(n)).OrderBy(n => _ops[n].Tier).ThenBy(n=>n,StringComparer.Ordinal).FirstOrDefault();
-        var (skill,cast) = route is Route.Quintus or Route.Chiave
-            ? Skill(route,t,owned,protectedNames) : live!.Select(purchase,shortfall ? best : null);
-        if (sale == cast) sale = null;
-        string sell = sale == null ? "保留当前干员，先核对替补与羁绊" :
-            $"仅在缺格或差 1 金时考虑{sale}，确认是闲置单卡且不拆盟约再卖";
-        int reserve = best == null || t.Reward || shortfall ? 0 : Price(best);
-        string upgrade = Upgrade(t,plan.Level,reserve,shortfall);
+        string? sale=sales.FirstOrDefault() ?? (deficit<=0?spare.FirstOrDefault():null);
+        string skill=initialSkill;
+        string? cast=initialCast;
+        if (shortfall && !coin && best!=null && live!=null && route!=Route.Chiave)
+            (skill,cast)=live.Select(null,best);
+        if (route is Route.Siracusa or Route.Suzuran && cast=="截云" && upgradeNow)
+        {
+            int times=live!.GainTimes;
+            skill=$"升本后御守给截云，炎 +{(t.Level+1)*times*(t.Pool.IsElite("截云")?2:1)}。";
+        }
+        if (sale==cast) sale=null;
+        string sell=sales.Length>0 ? $"确认闲置后卖{string.Join("、",sales)}，预计收 {proceeds} 金" :
+            sale==null ? "保留当前干员" : $"暂不卖，缺格时核对闲置的{sale}";
+        int reserve=best==null || t.Reward || shortfall ? 0 : cost;
+        string upgrade=Upgrade(t with {Money=available},plan.Level,reserve,shortfall);
+        if (pair && levelDue && !levelFirst && purchase!=null && !t.Reward) upgrade="先晋升领奖，再看升本";
         if (levelFirst) upgrade += $"。先升再碰，奖励可到 {t.Level+2} 阶";
         if (route==Route.Chiave && !t.Reward && t.Refreshes<4 && t.Money.HasValue && t.Level>=plan.Level && !shortfall && t.Round<14)
         {
-            int gap = 4 - t.Refreshes - (t.Live?.Free ?? 0) - (t.Money.Value-reserve);
+            int gap = 4 - t.Refreshes - (t.Live?.Free ?? 0) - (t.Money.Value+proceeds-reserve);
             skill += gap > 0 ? $"按首张预留后还缺 {gap} 次免费刷新。" : "预留首张后按每刷 1 金可触发。";
         }
         string targets = string.Join("、",choices.Where(n => t.Level == 0 || _ops[n].Tier <= t.Level)
@@ -182,8 +213,9 @@ public sealed partial class RunCoach
             if (live.BoardKnown) progress = "棋盘与整备区 · " + progress;
             else progress = "按持有推演 · " + progress;
         }
-        return new(plan.Direction, progress, buy, sell, upgrade, skill, targets, purchase, sale, cast,
+        var advice=new Advice(plan.Direction, progress, buy, sell, upgrade, skill, targets, purchase, sale, cast,
             live?.Placement ?? "",live?.Comparison ?? "");
+        return advice with {Steps=Sequence(t,route,advice,best,cost,plan.Level,levelFirst,upgradeNow,sales,proceeds,coin,tin)};
     }
 
     private static string Upgrade(Turn t, int goal, int reserve, bool shortfall)

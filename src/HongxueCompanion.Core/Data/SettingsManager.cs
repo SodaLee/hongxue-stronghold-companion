@@ -348,7 +348,7 @@ public class SettingsManager
         }
         catch (IOException ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            return false;
+            return true; // QuinCoach 0.3: default on, respect explicit opt-out.
         }
     }
 

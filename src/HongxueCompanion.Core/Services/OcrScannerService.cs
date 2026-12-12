@@ -16,6 +16,13 @@ public partial class OcrScannerService : IDisposable
     private readonly IOcrStrategy _ocrStrategy;
     private readonly ShopReader _shopReader;
     private readonly ShopReader _shopCheckReader;
+    // QuinCoach 0.3: a fresh shelf heartbeat is independent of overlay changes.
+    public event Action<IReadOnlyList<ShopItem>,bool,bool,long,int>? CoachShelf;
+    public event Action<int,IReadOnlyDictionary<string,int>,long,int>? CoachLayers;
+    public Coach.StackReader? LayerReader { get; set; }
+    private long _lastLayers;
+    private int _layersBusy;
+    public event Action<LiveRoster,int?,long,int>? CoachBoard;
     private readonly IOcrEngine _ocrEngine;
     private readonly RegulationLevelReader _regulationReader;
     private readonly object _runLock = new();
@@ -692,7 +699,13 @@ public partial class OcrScannerService : IDisposable
             diagnosticItems = rawItems.Select(item => new { item.Name, item.Price,
                 Region = new { item.OcrRegion.X, item.OcrRegion.Y, item.OcrRegion.Width, item.OcrRegion.Height } }).ToArray();
             diagnosticStatus = _shopReader.IsShopOpen ? "商店读取完成；请对照画面检查漏识别或错字" : "未检测到展开的商店";
-            if (!catchingUp) PublishShopItems(rawItems);
+            if (!catchingUp && runRevision==RunRevision)
+            {
+                bool fallback=rawItems.Count==0 && _shopReader.PossibleReward.Count==3;
+                CoachShelf?.Invoke(fallback?_shopReader.PossibleReward:rawItems,
+                    _shopReader.FreePrices,fallback,captureRevision,runRevision);
+                PublishShopItems(rawItems);
+            }
             var forceFundsRead = false;
             if (automaticPurchases && PurchaseTargets is not null)
             {
@@ -904,6 +917,25 @@ public partial class OcrScannerService : IDisposable
             }
             else if (!shopOccluded && !shopOpenThisScan)
                 lock (_runLock) _liveState?.HideShop(frameTick);
+            if (fieldReadForStatus && !shopOccluded && !observedEnemyFrame)
+                CoachBoard?.Invoke(LiveRoster,(economy ?? CurrentEconomy)?.Money,captureRevision,runRevision);
+            if (!shopOccluded && !observedEnemyFrame && LayerReader is { } reader && frameTick-_lastLayers>=1000 &&
+                (economy ?? CurrentEconomy) is { Round:int layerRound } && Pixels() is { } scene &&
+                Interlocked.Exchange(ref _layersBusy,1)==0)
+            {
+                _lastLayers=frameTick;
+                _=Task.Run(() =>
+                {
+                    try
+                    {
+                        var layers=reader.Read(scene);
+                        if (IsCurrentCapture(connection,captureRevision) && runRevision==RunRevision)
+                            CoachLayers?.Invoke(layerRound,layers,captureRevision,runRevision);
+                    }
+                    catch (Exception ex) { AppLogger.Info("Coach","HUD: "+ex.Message); }
+                    finally { Volatile.Write(ref _layersBusy,0); }
+                });
+            }
             var prepForStatus = !observedEnemyFrame && !shopOccluded && (economy ?? CurrentEconomy)?.IsPreparation == true;
             ObservePassiveCover(DesktopWindowAt, connection,captureRevision,new(imgWidth,imgHeight),frameTick,
                 prepForStatus && boardMatch == null && !boardRecoveredForStatus,
@@ -1194,6 +1226,7 @@ public partial class OcrScannerService : IDisposable
             _shopFrames.Clear();
             _bufferedPanel = null;
         }
+        LayerReader?.Dispose();
         LiveReader?.Dispose();
     }
 }

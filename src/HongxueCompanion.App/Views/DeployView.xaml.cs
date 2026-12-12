@@ -1818,20 +1818,43 @@ public partial class DeployView : UserControl
         ScheduleReplan();
     }
 
+    // QuinCoach 0.3: corrections share the same persistent ownership and scanner limits.
+    internal event Action<bool>? CoachInventoryChanged;
+    internal void CorrectCoach(string name,int count,bool elite)
+    {
+        if (!_operators.ContainsKey(name)) return;
+        int old=_state.CountOf(name);
+        SetManualCount(name,count);
+        _state.SetElite(name,count>0 && elite);
+        if (count<old) _liveScanner?.LimitLiveMembers(name,count);
+        _tracking?.SyncDeployPool();
+        SaveState();
+        CoachInventoryChanged?.Invoke(false);
+    }
+
     public void ApplyRecognizedPurchases(IReadOnlyList<string> names, DateTimeOffset? lastOffer = null, int? round = null)
     {
-        bool changed = false, acquired = false;
+        bool changed = false, acquired = false, promoted = false;
         bool freeze = !ShowingLive && IsVisible && _shownPage == Page.Main && _plan != null;
         var previous = freeze ? Candidates() : null;
         foreach (var name in names)
         {
             if (!_operators.ContainsKey(name)) { _tracking!.RecordEquipmentPurchase(name); continue; }
             int before = _state.CountOf(name);
-            changed |= _ownership.Purchase(name, lastOffer ?? DateTimeOffset.UtcNow, round, _liveScanner?.OwnershipContext.Game ?? default);
+            var at=lastOffer ?? DateTimeOffset.UtcNow;
+            bool observed=_state.FieldCopies.GetValueOrDefault(name)>0;
+            if (at<=_state.OwnershipClearedAt || _state.ManualLimits.TryGetValue(name,out var limit) && at<=limit.ChangedAt) continue;
+            changed |= _ownership.Purchase(name, at, round, _liveScanner?.OwnershipContext.Game ?? default);
+            if (before>0 && !observed)
+            {
+                promoted|=Core.Coach.RunTracker.RecordCopy(_state,name,before);
+                changed=true;
+            }
             acquired |= before != _state.CountOf(name);
         }
         if (!changed) return;
         SaveState();
+        CoachInventoryChanged?.Invoke(promoted);
         if (!acquired) return;
         RefreshOwnership(previous);
     }

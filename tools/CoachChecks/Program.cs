@@ -135,6 +135,63 @@ Check(coach.Evaluate(Suzuran,Sample(6,4,"山 锡人 拜松 诗怀雅 仇白","-"
 Check(coach.Evaluate(DurNar,Sample(7,4,"空弦 渡桥 华法琳","华法琳",2)).Buy.Contains("冻结"),"normal cost");
 var reduced=coach.Evaluate(DurNar,Sample(7,4,"渡桥","空弦",1) with {Live=new(Vision:150)});
 Check(reduced.Purchase=="空弦","vision discount");
+// Regression cases raised by players in 0.2.
+var tracker=new RunTracker(ops);
+tracker.Read(4,new Dictionary<string,int>{{"远见",79}});
+Check(tracker.Value("远见")==null,"suppress transient OCR");
+tracker.Read(4,new Dictionary<string,int>{{"远见",79}});
+Check(tracker.Value("远见")==79 && tracker.Display(5).Contains("R4"),"carry and label");
+tracker.Read(5,new Dictionary<string,int>{{"远见",159}});
+Check(tracker.Value("远见")==79,"one bad read");
+tracker.Reset();
+Check(tracker.Value("远见")==null,"new run clears OCR");
+var soldPool=Sample(4,3,"慕斯 渡桥").Pool;
+Check(tracker.ObserveSale(4,"a",3,["慕斯","渡桥"],1,soldPool,coach.SaleValue)==null,"sale baseline");
+Check(tracker.ObserveSale(4,"a",4,["渡桥"],501,soldPool,coach.SaleValue)==null,"one missing frame retained");
+Check(tracker.ObserveSale(4,"a",4,["渡桥"],901,soldPool,coach.SaleValue)=="慕斯","two frames and credit confirm");
+tracker.ObserveSale(4,"a",3,["慕斯","渡桥"],1001,soldPool,coach.SaleValue);
+tracker.ObserveSale(4,"a",3,["渡桥"],1401,soldPool,coach.SaleValue);
+Check(tracker.ObserveSale(4,"a",3,["渡桥"],1801,soldPool,coach.SaleValue)==null,"no credit no sale");
+Check(tracker.ObserveSale(5,"a",4,["渡桥"],2001,soldPool,coach.SaleValue)==null,"round income not sale");
+var promotion=Sample(4,2,"","忍冬 诗怀雅 空弦",0);
+Check(tracker.Reward(2,promotion.Shop,false,false),"higher tier row");
+Check(!tracker.Reward(3,promotion.Shop,false,false),"regular same tier");
+Check(!tracker.Reward(2,promotion.Shop.Take(2).ToArray(),true,false),"incomplete selection");
+Check(!tracker.Reward(2,Sample(3,2,"","复奏 锡人 空弦").Shop,true,false),"mixed tiers");
+var six=Sample(11,6,"","夕 妮芙 烛煌");
+Check(!tracker.Reward(6,six.Shop,false,false) && tracker.Reward(6,six.Shop,true,false),"six needs evidence");
+var prize=coach.Evaluate(Suzuran,promotion with {Reward=true});
+Check(prize.Purchase=="诗怀雅" && prize.Steps.Length==1 && prize.Steps[0].Contains("免费选"),"free recommendation");
+var nolevel=coach.Evaluate(Suzuran,Sample(2,0,"截云",""));
+Check(nolevel.Cast=="截云" && nolevel.Skill.Contains("当前本数"),"hold even when level missing");
+var early=coach.Evaluate(Suzuran,Sample(1,1,"角峰",""));
+Check(early.Cast=="角峰" && early.Steps.First().Contains("角峰"),"early fallback");
+Check(coach.Evaluate(Suzuran,Sample(3,2,"角峰 截云","")).Cast=="截云","switch to Yan");
+Check(coach.Evaluate(Suzuran,Sample(3,2,"截云","") with {Used=true}).Cast==null,"no second cast");
+var countPool=new DeployPoolState();
+countPool.SetCount("截云",1);
+Check(!RunTracker.RecordCopy(countPool,"截云",1) && countPool.CountOf("截云")==2,"remember pair");
+Check(RunTracker.RecordCopy(countPool,"截云",2) && countPool.CountOf("截云")==1 && countPool.IsElite("截云"),"promotion");
+var funding=coach.Evaluate(DurNar,Sample(6,4,"慕斯","空弦",2,5));
+Check(funding.Sale=="慕斯" && funding.Purchase=="空弦" && funding.Steps[0].Contains("卖慕斯") &&
+    funding.Steps[1].Contains("买空弦") && funding.Steps[1].Contains("余 0"),"sell to buy");
+var level=coach.Evaluate(DurNar,Sample(6,3,"慕斯","",4,5));
+Check(level.Steps[0].Contains("卖慕斯") && level.Steps[1].Contains("升到 4"),"sell to level");
+var twoSales=coach.Evaluate(DurNar,Sample(6,4,"慕斯 角峰","空弦",1,5));
+Check(twoSales.Steps[0].Contains("收 2 金") && twoSales.Steps[1].Contains("买空弦"),"combine two sales");
+var gainAfterUpgrade=coach.Evaluate(Suzuran,Sample(5,2,"截云","",5,5));
+Check(gainAfterUpgrade.Steps[0].Contains("升到 3") && gainAfterUpgrade.Skill.Contains("炎 +3"),"upgrade before jieyun");
+var funded=coach.Evaluate(DurNar,Sample(6,3,"慕斯 空弦 空弦","空弦",7,5));
+Check(funded.Steps[0].Contains("卖") && funded.Steps[1].Contains("升到") && funded.Steps[2].Contains("买空弦") && funded.Steps[3].Contains("三选一"),"sale upgrade merge");
+var dry=coach.Evaluate(DurNar,Sample(6,4,"慕斯","空弦",1,5));
+Check(!dry.Steps.Any(s=>s.Contains("卖")) && dry.Steps.First().Contains("冻结"),"no partial liquidation");
+var priced=coach.Evaluate(DurNar,Sample(6,4,"温蒂","空弦",0,5));
+Check(priced.Steps[0].Contains("收 3 金"),"fixed resale value");
+var protectedUnit=coach.Evaluate(DurNar,Sample(6,4,"慕斯","空弦",2,5) with {Live=new(Board:
+    new LiveRoster("m",6,[Unit("慕斯",1,1)]))});
+Check(protectedUnit.Sale==null && protectedUnit.Purchase==null,"protect field");
+var donated=coach.Evaluate(Suzuran,Sample(5,3,"诗怀雅 慕斯","风絮",2,5));
+Check(donated.Steps.First().Contains("诗怀雅") && donated.Steps.All(step=>!step.Contains("卖慕斯")),"use coin before sale");
 bans.SetBans(valid);
 Check(coach.Rank().All(x=>!x.Viable),"no automatic fallback");
 bans.ClearBans();
@@ -158,5 +215,27 @@ for(int r=1;r<=15;r++)
         turns++;
     }
     bans.ClearBans();
+}
+
+
+if (args.Length==2)
+{
+    using var reader=new StackReader(args[0],ops.SelectMany(o=>o.CoreCovenants.Concat(o.AdditionalCovenants)));
+    foreach(var path in Directory.GetFiles(args[1],"*.bmp"))
+    {
+        var pixels=BmpPixels.TryRead(File.ReadAllBytes(path))!;
+        var layers=reader.Read(pixels);
+        switch(Path.GetFileName(path))
+        {
+            case "ursus-round9-information-hud.bmp" or "hud960.bmp" or "hud1600.bmp" or "hud1920.bmp" or "hud2000.bmp":
+                Check(layers.GetValueOrDefault("坚守")==23 && layers.GetValueOrDefault("迅捷")==15 &&
+                    layers.GetValueOrDefault("灵巧")==12 && layers.GetValueOrDefault("谢拉格")==10,"HUD round 9"); break;
+            case "palace-round4-expanded-board.bmp":
+                Check(layers.GetValueOrDefault("坚守")==2 && layers.GetValueOrDefault("谢拉格")==1,"HUD round 4"); break;
+            case "palace-round1-enemy-panel.bmp" or "shop-closure-round1-1600x1024.bmp":
+                Check(layers.Count==0,"no stacks on hidden HUD"); break;
+        }
+        Console.WriteLine($"{Path.GetFileName(path)} {string.Join(", ",layers.Select(p=>p.Key+p.Value))}");
+    }
 }
 Console.WriteLine($"PASS: {total} assertions, 75 route/round pairs, {turns} mixed states.");

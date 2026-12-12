@@ -34,6 +34,7 @@ public sealed partial class RunCoach
         int? Layers => x.Investment ?? (t.Investment100 ? 100 : null);
         int Invest => Layers ?? 0;
         bool Active => Count("投资人")>=3;
+        public int GainTimes=>Times;
         int Times => Active ? Invest>=100 ? 3 : 2 : 1;
         int Hires => x.Recruits ?? observed;
         int Rolls => x.Rolls ?? t.Refreshes;
@@ -87,6 +88,8 @@ public sealed partial class RunCoach
             if (Bell && Grow)
             {
                 order.AddRange(["铃兰","塞雷娅"]);
+                if (!Sir && t.Round<=3 && Count("炎")==0 && !hand.Contains("角峰") &&
+                    !shelf.Any(n=>c.Has(n,"炎"))) order.Add("角峰");
                 if (Chase || Active) order.AddRange(["锡人","山","可露希尔","老鲤","凛御银灰"]);
                 if (route==Route.Suzuran && Count("炎")<3) order.AddRange(shelf.Where(n=>c.Has(n,"炎")));
             }

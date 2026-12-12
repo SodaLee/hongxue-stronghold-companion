@@ -588,7 +588,7 @@ public partial class App : Application
                     state.ShopItems, _shopTrackingEntries);
 
                 _lastShopItems = state.ShopItems;
-                sidePanel.TrackingView.CoachPage.UpdateShelf(state.ShopItems);
+
 
                 state.CovenantCounts = Core.GameState.GameStateUpdater.ComputeCovenantCounts(
                     [.. state.FieldOperators, .. state.BenchOperators], operators);
@@ -602,12 +602,36 @@ public partial class App : Application
 
 
         // Board recognition → deployment overlay + status under the settings toggle.
-        var showBoard = await _settingsManager.LoadShowBoardOverlayAsync();
-        var showRoutes = await _settingsManager.LoadShowEnemyRoutesAsync();
+        var showBoard = false;
+        var showRoutes = false;
         // 追踪 · 站位: placement planning for the recognised map; its plan is drawn on the same board overlay.
         var deployState = await _settingsManager.LoadDeployPoolAsync();
         var deploy = sidePanel.TrackingView.DeployPage;
         var coach = sidePanel.TrackingView.CoachPage;
+        deployState.AutomaticLiveField=true;
+        sidePanel.MainTabs.SelectedIndex=1;
+        sidePanel.TrackingView.TrackingPageList.SelectedIndex=3;
+        coach.ScanRequested += () => _ = RecordInformationAsync(manual:true);
+        coach.PurchaseEnabled=()=>_ocrScanner.AutomaticPurchaseTracking;
+        coach.Correction += deploy.CorrectCoach;
+        deploy.CoachInventoryChanged += coach.InventoryChanged;
+        try { _ocrScanner.LayerReader=new Core.Coach.StackReader(dataDir,covenantInfos.Select(c=>c.Name)); }
+        catch (Exception layerError) { AppLogger.Info("Coach","Layer model unavailable: "+layerError.Message); }
+        _ocrScanner.CoachShelf += (cards,free,fallback,cap,run) => Dispatcher.InvokeAsync(() =>
+        {
+            if (run==_ocrScanner.RunRevision && cap==captureService.Connection.CaptureRevision)
+                coach.UpdateShelf(cards,free,fallback);
+        });
+        _ocrScanner.CoachBoard += (roster,money,cap,run) => Dispatcher.InvokeAsync(() =>
+        {
+            if (run==_ocrScanner.RunRevision && cap==captureService.Connection.CaptureRevision)
+                coach.Reconcile(roster,money);
+        });
+        _ocrScanner.CoachLayers += (round,counts,cap,run) => Dispatcher.InvokeAsync(() =>
+        {
+            if (run==_ocrScanner.RunRevision && cap==captureService.Connection.CaptureRevision)
+                coach.UpdateLayers(round,counts);
+        });
         coach.OpeningChanged += text => sidePanel.RunBanView.CoachLink.Content = text;
         coach.Connect(operators, banVm, trackingVm, deployState, jobChangeEquipmentToCovenant);
         sidePanel.RunBanView.CoachLink.Click += (_, _) =>
@@ -753,8 +777,9 @@ public partial class App : Application
                 sidePanel.ApplyAutomaticCurrentRunFilters();
                 if (result.EnemyFaction is null)
                     enemyVm.RecognitionFailed("盟约已录入，本次敌人信息未完整读出，可点击“截屏录入”重试。");
-                sidePanel.ShowToast($"追踪 → 运营  ·  {sidePanel.RunBanView.CoachLink.Content}");
-                sidePanel.NavigateAfterGameStart();
+                sidePanel.ShowToast($"运营  ·  {sidePanel.RunBanView.CoachLink.Content}");
+                sidePanel.MainTabs.SelectedIndex=1;
+                sidePanel.TrackingView.TrackingPageList.SelectedIndex=3;
             });
         };
 

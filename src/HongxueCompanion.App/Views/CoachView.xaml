@@ -31,42 +31,80 @@
    <Border Style="{StaticResource CoachCard}">
     <StackPanel>
      <DockPanel>
-      <Button DockPanel.Dock="Right" Content="开局排名" Style="{StaticResource SmallActionButton}" Click="ToggleRank" Padding="8,4"/>
-      <TextBlock Text="本局策略" FontSize="15" VerticalAlignment="Center" FontWeight="Bold" Style="{StaticResource Body}"/>
+      <Button DockPanel.Dock="Right" Content="录入开局" Click="Scan" Style="{StaticResource SmallActionButton}" Padding="6,3"/>
+      <TextBlock x:Name="Hud" Style="{StaticResource Label}" VerticalAlignment="Center"/>
      </DockPanel>
-     <TextBlock x:Name="Opening" Style="{StaticResource Caption}" Margin="0,4,0,5"/>
-     <TextBlock x:Name="Ranking" Style="{StaticResource Body}" Margin="0,3,0,8" Visibility="Collapsed"/>
-     <ComboBox x:Name="Mode" SelectionChanged="Changed" FontSize="12"/>
-     <ComboBox x:Name="FocusBox" Visibility="Collapsed" SelectionChanged="Changed" Margin="0,5,0,0" FontSize="12"/>
+     <ComboBox x:Name="Mode" SelectionChanged="Changed" Margin="0,6,0,0" FontSize="13"/>
+     <ComboBox x:Name="FocusBox" Visibility="Collapsed" SelectionChanged="Changed" Margin="0,5,0,0"/>
+     <TextBlock x:Name="Opening" Style="{StaticResource Caption}" Margin="0,3,0,0"/>
     </StackPanel>
    </Border>
-   <Border Style="{StaticResource CoachCard}">
+   <Border Style="{StaticResource CoachCard}" BorderBrush="{DynamicResource AccentBrush}">
     <StackPanel>
-     <TextBlock x:Name="Hud" Style="{StaticResource Label}" />
-     <TextBlock x:Name="Direction" FontSize="14" FontWeight="SemiBold" Margin="0,5,0,4" Style="{StaticResource Body}"/>
-     <TextBlock x:Name="Goals" Style="{StaticResource Caption}"/>
-     <TextBlock x:Name="Shelf" Style="{StaticResource Caption}"/>
-    </StackPanel>
-   </Border>
-   <Border Style="{StaticResource CoachCard}">
-    <StackPanel>
-     <TextBlock Text="购买" Style="{StaticResource Label}"/>
-     <TextBlock x:Name="Buy" Style="{StaticResource Body}"/>
-     <TextBlock Text="升本" Style="{StaticResource Label}" Margin="0,7,0,0"/>
-     <TextBlock x:Name="LevelAdvice" Style="{StaticResource Body}"/>
-     <TextBlock Text="策略技能" Style="{StaticResource Label}" Margin="0,7,0,0"/>
-     <TextBlock x:Name="Cast" Style="{StaticResource Body}"/>
-     <WrapPanel Margin="0,5,0,0">
-      <CheckBox x:Name="Used" Content="本轮已用" Click="Changed" Margin="0,3,9,3" Foreground="{DynamicResource TextPrimaryBrush}"/>
+     <TextBlock Text="现在做" Style="{StaticResource Label}"/>
+     <TextBlock x:Name="Next" FontSize="17" LineHeight="25" FontWeight="SemiBold" Style="{StaticResource Body}" Margin="0,3,0,4"/>
+     <TextBlock x:Name="After" FontSize="14" LineHeight="22" Style="{StaticResource Body}"/>
+     <TextBlock x:Name="Cast" Style="{StaticResource Body}" Margin="0,5,0,0"/>
+     <WrapPanel Margin="0,4,0,0">
+      <CheckBox x:Name="Used" Content="指令已用" Click="Changed" Margin="0,3,12,3" Foreground="{DynamicResource TextPrimaryBrush}"/>
       <ComboBox x:Name="Refresh" SelectionChanged="Changed" Visibility="Collapsed" Margin="0,0,6,3" FontSize="11"/>
       <CheckBox x:Name="Pressure" Content="场面承压" Click="Changed" Margin="0,3,9,3" Foreground="{DynamicResource TextPrimaryBrush}"/>
-      <CheckBox x:Name="Reward" Content="晋升三选一" Click="Changed" Margin="0,3,0,3" Foreground="{DynamicResource TextPrimaryBrush}"/>
      </WrapPanel>
-     <StackPanel x:Name="More">
-      <TextBlock Text="站位与朝向" x:Name="PosTitle" Style="{StaticResource Label}" Margin="0,7,0,0"/>
-      <TextBlock x:Name="Position" Style="{StaticResource Body}"/>
-      <TextBlock x:Name="Compare" Style="{StaticResource Body}" Margin="0,3,0,3"/>
-      <Expander Header="层数、触发次数与转职" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12">
+    </StackPanel>
+   </Border>
+   <Border Style="{StaticResource CoachCard}">
+    <StackPanel>
+     <TextBlock x:Name="Shelf" Style="{StaticResource Label}"/>
+     <TextBlock x:Name="Layers" Style="{StaticResource Body}" Margin="0,4"/>
+     <TextBlock x:Name="Held" Style="{StaticResource Body}"/>
+     <WrapPanel x:Name="EditControls" Margin="0,6,0,2">
+      <ComboBox x:Name="Member" Width="106" FontSize="12" IsEditable="True" ToolTip="选择或输入干员姓名"/>
+      <Button Content="已卖 −1" Click="RemoveOne" Style="{StaticResource SmallActionButton}" Margin="4,0,0,0" Padding="5,3"/>
+      <Button Content="补记 +1" Click="AddOne" Style="{StaticResource SmallActionButton}" Margin="4,0,0,0" Padding="5,3"/>
+      <Button Content="切换精锐" Click="ToggleElite" Style="{StaticResource SmallActionButton}" Margin="4,0,0,0" Padding="5,3"/>
+     </WrapPanel>
+     <TextBlock x:Name="InventoryHint" Style="{StaticResource Caption}"/>
+     <TextBlock x:Name="Direction" Style="{StaticResource Body}" Margin="0,6,0,0"/>
+     <TextBlock x:Name="Goals" Style="{StaticResource Caption}"/>
+    </StackPanel>
+   </Border>
+   <Border Style="{StaticResource CoachCard}">
+    <StackPanel>
+     <Expander Header="本轮依据与备选" Foreground="{DynamicResource TextPrimaryBrush}">
+      <StackPanel>
+       <TextBlock x:Name="Buy" Style="{StaticResource Body}"/>
+       <TextBlock x:Name="LevelAdvice" Style="{StaticResource Body}"/>
+       <TextBlock x:Name="Sell" Style="{StaticResource Body}"/>
+       <TextBlock x:Name="Targets" Style="{StaticResource Body}"/>
+       <TextBlock x:Name="Compare" Style="{StaticResource Body}"/>
+      </StackPanel>
+     </Expander>
+     <Expander Header="开局排名" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,6">
+      <TextBlock x:Name="Ranking" Style="{StaticResource Body}"/>
+     </Expander>
+     <Expander Header="校正与手动推演" Foreground="{DynamicResource TextPrimaryBrush}">
+      <StackPanel>
+     <DockPanel>
+      <Button DockPanel.Dock="Right" Content="清除校正" Style="{StaticResource SmallActionButton}" Click="ClearManual" Padding="7,3"/>
+      <TextBlock Text="手动校正与推演" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+     </DockPanel>
+     <TextBlock Text="空白跟随识别。手动数值只影响建议，确认新回合后清除。" Style="{StaticResource Caption}" Margin="0,4"/>
+     <UniformGrid Columns="4">
+      <StackPanel Margin="0,0,4,0"><TextBlock Text="回合" Style="{StaticResource Caption}"/><TextBox x:Name="Round" MaxLength="2" TextChanged="Changed"/></StackPanel>
+      <StackPanel Margin="0,0,4,0"><TextBlock Text="本数" Style="{StaticResource Caption}"/><TextBox x:Name="Level" MaxLength="1" TextChanged="Changed"/></StackPanel>
+      <StackPanel Margin="0,0,4,0"><TextBlock Text="资金" Style="{StaticResource Caption}"/><TextBox x:Name="Money" MaxLength="3" TextChanged="Changed"/></StackPanel>
+      <StackPanel><TextBlock Text="升级价" Style="{StaticResource Caption}"/><TextBox x:Name="Cost" MaxLength="3" TextChanged="Changed"/></StackPanel>
+     </UniformGrid>
+     <TextBlock Text="商店 · 用空格或顿号分隔" Style="{StaticResource Caption}" Margin="0,5,0,0"/>
+     <TextBox x:Name="Cards" TextChanged="Changed" MaxLength="100"/>
+     <TextBlock Text="持有 · 重复表示多张，精锐加 *，空池填 -" Style="{StaticResource Caption}" Margin="0,5,0,0"/>
+     <TextBox x:Name="Hand" TextChanged="Changed" TextWrapping="Wrap" MaxLength="250"/>
+
+       <WrapPanel>
+        <ComboBox x:Name="Discount" SelectionChanged="Changed" Margin="0,1,8,3" FontSize="11"/>
+        <CheckBox x:Name="Hundred" Content="投资人已百层" Click="Changed" Foreground="{DynamicResource TextPrimaryBrush}"/>
+       </WrapPanel>
+       <ComboBox x:Name="Reward" SelectionChanged="Changed" Margin="0,5" FontSize="12"/>
        <StackPanel>
         <UniformGrid Columns="3">
        <StackPanel Margin="0,2,4,0"><TextBlock Text="投资层" Style="{StaticResource Caption}"/><TextBox x:Name="Inv" MaxLength="4" TextChanged="Changed"/></StackPanel>
@@ -84,44 +122,13 @@
         <TextBox x:Name="Transfers" MaxLength="150" TextWrapping="Wrap" TextChanged="Changed"/>
         <TextBlock Style="{StaticResource Caption}" Text="本轮有效。具体层数优先于下方档位。"/>
        </StackPanel>
-      </Expander>
-     </StackPanel>
-     <TextBlock Text="出售" Style="{StaticResource Label}" Margin="0,6,0,0"/>
-     <TextBlock x:Name="Sell" Style="{StaticResource Body}"/>
+
+       <TextBlock x:Name="Warnings" Style="{StaticResource Caption}"/>
+      </StackPanel>
+     </Expander>
     </StackPanel>
    </Border>
-   <Border Style="{StaticResource CoachCard}">
-    <StackPanel>
-     <TextBlock Text="留牌顺序" Style="{StaticResource Label}"/>
-     <TextBlock x:Name="Targets" Style="{StaticResource Body}" Margin="0,3,0,6"/>
-     <WrapPanel>
-      <ComboBox x:Name="Discount" SelectionChanged="Changed" Margin="0,1,8,3" FontSize="11"/>
-      <CheckBox x:Name="Hundred" Content="投资人已百层" Click="Changed" Margin="0,4,0,3" Foreground="{DynamicResource TextPrimaryBrush}"/>
-     </WrapPanel>
-     <TextBlock Style="{StaticResource Caption}" Text="棋盘与持有均按不同名计人数。建议朝向需手动核对。价格按阶位估算，以商店为准。请在「干员状态」核对数量与精锐。"/>
-    </StackPanel>
-   </Border>
-   <Border Style="{StaticResource CoachCard}">
-    <StackPanel>
-     <DockPanel>
-      <Button DockPanel.Dock="Right" Content="清除校正" Style="{StaticResource SmallActionButton}" Click="ClearManual" Padding="7,3"/>
-      <TextBlock Text="手动校正与推演" Style="{StaticResource Label}" VerticalAlignment="Center"/>
-     </DockPanel>
-     <TextBlock Text="空白跟随识别。手动数值只影响建议，确认新回合后清除。" Style="{StaticResource Caption}" Margin="0,4"/>
-     <UniformGrid Columns="4">
-      <StackPanel Margin="0,0,4,0"><TextBlock Text="回合" Style="{StaticResource Caption}"/><TextBox x:Name="Round" MaxLength="2" TextChanged="Changed"/></StackPanel>
-      <StackPanel Margin="0,0,4,0"><TextBlock Text="本数" Style="{StaticResource Caption}"/><TextBox x:Name="Level" MaxLength="1" TextChanged="Changed"/></StackPanel>
-      <StackPanel Margin="0,0,4,0"><TextBlock Text="资金" Style="{StaticResource Caption}"/><TextBox x:Name="Money" MaxLength="3" TextChanged="Changed"/></StackPanel>
-      <StackPanel><TextBlock Text="升级价" Style="{StaticResource Caption}"/><TextBox x:Name="Cost" MaxLength="3" TextChanged="Changed"/></StackPanel>
-     </UniformGrid>
-     <TextBlock Text="商店 · 用空格或顿号分隔" Style="{StaticResource Caption}" Margin="0,5,0,0"/>
-     <TextBox x:Name="Cards" TextChanged="Changed" MaxLength="100"/>
-     <TextBlock Text="持有 · 重复表示多张，精锐加 *，空池填 -" Style="{StaticResource Caption}" Margin="0,5,0,0"/>
-     <TextBox x:Name="Hand" TextChanged="Changed" TextWrapping="Wrap" MaxLength="250"/>
-     <TextBlock x:Name="Warnings" Style="{StaticResource Caption}" Margin="0,5,0,0"/>
-    </StackPanel>
-   </Border>
-   <TextBlock Text="规程 · 序列 I   /   1.0.1    ·    运营建议 0.2" Style="{StaticResource Caption}"/>
+   <TextBlock Text="QuinCoach 0.3   ·   规程 1.0.1" Style="{StaticResource Caption}"/>
   </StackPanel>
  </ScrollViewer>
 </UserControl>

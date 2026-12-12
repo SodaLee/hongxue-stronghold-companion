@@ -39,10 +39,24 @@ public sealed partial class RunCoach
                         break;
                     case "黍" when !Sir: Add(68+8*k,$"炎 +{8*k}，远见 +{4*k}"); break;
                     case "仇白" when !Sir: Add(66+6*k+(Enabled("灵巧")?10:0),$"炎、灵巧各 +{6*k}"); break;
-                    case "截云" when !Sir && t.Level>0: Add(61+t.Level*k,$"炎 +{t.Level*k}"); break;
+                    case "截云" when !Sir:
+                        Add(61+t.Level*k,t.Level>0?$"炎 +{t.Level*k}":$"炎 +当前本数 ×{k}，本数待识别");
+                        break;
+                    case "角峰" when Grow:
+                        Add(!Sir && Count("炎")==0 && t.Round<=4 ? 60 : 16,"谢拉格按当前档位递增，每次至多 +8");
+                        break;
                     case "拜松" when !Sir: Add(50+2*k+(t.Pressure && Enabled("坚守")?21:0),$"炎、坚守各 +{2*k}"); break;
                 }
             }
+            if (choices.Count==0)
+                foreach(var n in hand)
+                {
+                    var traits=(Grade(n)==2?c._ops[n].Elite:c._ops[n].Normal).Traits;
+                    var gain=traits.FirstOrDefault(y=>y.TraitDescription.StartsWith("<获得时>"));
+                    if (gain==null || n=="锡人" && (!Grow || Invest>=100) ||
+                        !Grow && n is "诗怀雅" or "角峰" or "奥斯塔") continue;
+                    choices.Add(new(n,Grade(n),"按单次效果结算 · "+gain.TraitDescription.Replace("<获得时>","").Split('；',(char)10)[0]));
+                }
             return choices.OrderByDescending(y=>y.Value).ThenBy(y=>y.Name,StringComparer.Ordinal).ToList();
         }
 
@@ -71,7 +85,8 @@ public sealed partial class RunCoach
             var pick=list[0];
             if (frozen!=null && hand.Contains("诗怀雅") && Grow && !TinFirst)
                 pick=list.First(y=>y.Name=="诗怀雅");
-            if (purchase is "忍冬" or "黍" or "仇白" && pick.Name is "拜松" or "截云" or "拉普兰德" or "奥斯塔")
+            if (purchase is "忍冬" or "黍" or "仇白" or "截云" && !hand.Contains(purchase)
+                && pick.Name is "拜松" or "角峰" or "拉普兰德" or "奥斯塔")
                 return ($"先拿{purchase}，再比较御守目标。"+face,null);
             string multiple=Times==3?"三次":Times==2?"两次":"一次";
             var spare=list.FirstOrDefault(y=>y.Name!=pick.Name);

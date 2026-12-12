@@ -19,6 +19,10 @@ public sealed record Advice(string Direction, string Progress, string Buy, strin
     string Skill, string Targets, string? Purchase = null, string? Sale = null, string? Cast = null,
     string Placement = "", string Comparison = "")
 {
+    public string Power {get;init;}="";
+    public string? Offer {get;init;}
+    public string[] Liquidate {get;init;}=[];
+    public bool WillLevel {get;init;}
     public string[] Steps { get; init; } = [];
 }
 
@@ -93,11 +97,17 @@ public sealed partial class RunCoach
             return new("等待回合识别", fit.Reason, "展开商店，或手动选择回合", "暂不卖牌", "等待回合", "等待回合", fit.Label);
         var owned = t.Pool.Owned.Where(Ok).ToHashSet();
         var offers = t.Shop.Where(x => Ok(x.Name)).ToList();
-        var live = route == Route.Quintus ? null : new Situation(this,route,t,owned,offers);
-        if (live != null) owned.UnionWith(live.Owned);
+        bool hadOffers=offers.Count>0;
+        var actions=t.Live?.Actions;
+        bool Passed(string n)=>!t.Reward && (actions?.Passed.Contains(n)==true || actions?.Sold.Contains(n)==true);
+        offers.RemoveAll(item=>Passed(item.Name));
+        var battle=new Situation(this,route,t,owned,offers);
+        var live = route == Route.Quintus ? null : battle;
+        owned.UnionWith(battle.Owned);
         var plan = Build(route, t, owned, offers);
         if (live != null) plan = live.Adapt(plan);
-        var order = plan.Order.Where(Ok).Distinct().ToList();
+        plan=battle.BattlePlan(plan);
+        var order = plan.Order.Where(n=>Ok(n) && !Passed(n)).Distinct().ToList();
         int Count(string b) => live?.Count(b) ?? owned.Count(n => Has(n,b));
         var progress = string.Join("  ·  ", plan.Goals.Select(g => $"{g.Bond} {Count(g.Bond)}/{g.Need}"));
         string[] skip = route switch
@@ -106,13 +116,13 @@ public sealed partial class RunCoach
             _ => []
         };
         bool Pair(string n) => t.Pool.CountOf(n) == 2 && !t.Pool.IsElite(n);
-        bool Wants(string n) => live?.Wants(n) ?? (!owned.Contains(n) || (!skip.Contains(n) && !t.Pool.IsElite(n)
+        bool Wants(string n) => n=="镜匠" ? !t.Pool.IsElite(n) && (t.Round<=5 || !owned.Contains(n) || Pair(n)) : live?.Wants(n) ?? (!owned.Contains(n) || (!skip.Contains(n) && !t.Pool.IsElite(n)
             && (Pair(n) || plan.Core.Contains(n) || n is "复奏" or "奥斯塔" or "诗怀雅")));
         bool Closing(string n) => !owned.Contains(n) && plan.Goals.Any(g =>
             Count(g.Bond) == g.Need - 1 && Has(n,g.Bond));
         int Priority(string n) => (Pair(n) ? 60 : 0) + (Closing(n) ? 32 : 0)
             + (plan.Core.Contains(n) ? 22 : 0) + (!owned.Contains(n) ? 12 : 0)
-            - order.IndexOf(n) + (live?.Weight(n) ?? 0);
+            - order.IndexOf(n) + (live?.Weight(n) ?? 0) + battle.BattleWeight(n);
         // In a reward screen a free duplicate can be worth taking even if a pair was not planned.
         var choices = order.Where(n => Wants(n) || (t.Reward && !t.Pool.IsElite(n) && !skip.Contains(n)))
             .OrderByDescending(n=>Priority(n)+(t.Pressure && !owned.Contains(n) && order.IndexOf(n)<7 ? 38 : 0)).ToList();
@@ -134,6 +144,8 @@ public sealed partial class RunCoach
             best = wanted.FirstOrDefault(n=>Price(n)<=t.Money) ?? best;
         int cost=best==null ? 0 : Price(best);
         var protectedNames=plan.Core.Concat(plan.Keep).ToHashSet();
+        if (actions!=null)
+            protectedNames.UnionWith(actions.Keep.Concat(actions.Bought).Concat(actions.OtherTargets));
         var (initialSkill,initialCast)=route is Route.Quintus or Route.Chiave
             ? Skill(route,t,owned,protectedNames) : live!.Select(best,t.Money<cost?best:null);
         bool Safe(string n) => !protectedNames.Contains(n) && n!=best && n!=initialCast && !t.Pool.IsElite(n)
@@ -147,7 +159,7 @@ public sealed partial class RunCoach
                 .Any(b=>_ops[n].CoreCovenants.Contains(b) ? Count(b) is 3 or 6 : Count(b) is 2 or 3);
         var spare=t.Pressure || t.Reward ? [] : owned.Where(n=>!order.Contains(n) && Safe(n))
             .OrderBy(n=>_ops[n].Tier).ThenBy(n=>n,StringComparer.Ordinal).ToArray();
-        bool levelDue=!t.Pressure && !t.Maxed && !t.Reward && t.Level>0 && t.Level<plan.Level &&
+        bool levelDue=actions?.Stay!=true && !t.Pressure && !t.Maxed && !t.Reward && t.Level>0 && t.Level<plan.Level &&
             t.Round<14 && t.Upgrade.HasValue && t.Money.HasValue;
         bool pair=best!=null && Pair(best);
         bool canFirst=pair && t.Level<5 && live?.BeforeShop(best!)!=true;
@@ -163,10 +175,10 @@ public sealed partial class RunCoach
         bool upgradeNow=levelDue && (!pair || canFirst) && available>=cost+t.Upgrade;
         bool levelFirst=canFirst && upgradeNow;
         string? purchase=shortfall ? null : best;
-        var reason = best == null ? "" : live?.Reason(best) is string why && !Pair(best) ? why : Pair(best) ? "第三张，晋升后先领奖" :
+        var reason = best == null ? "" : (battle.BattleReason(best) ?? live?.Reason(best)) is string why && !Pair(best) ? why : Pair(best) ? "第三张，晋升后先领奖" :
             Closing(best) ? "可补齐盟约人数" : plan.Core.Contains(best) ? "核心位" :
             owned.Contains(best) ? "留对子" : "补位";
-        string buy = best == null ? (offers.Count == 0 ? "未读到可用干员，展开商店核对" :
+        string buy = best == null ? (offers.Count == 0 ? hadOffers ? "已跳过本店候选，按当前持有安排" : "未读到可用干员，展开商店核对" :
             t.Reward ? "奖励中无目标，选即时战力，领完再刷新" : "本店无优先目标，按升本建议分配资金")
             : shortfall ? $"先冻结{best}，按估价差 {Price(best) - t.Money} 金"
             : t.Reward ? $"免费三选一优先{best} · {reason}" :
@@ -194,7 +206,7 @@ public sealed partial class RunCoach
         string sell=sales.Length>0 ? $"确认闲置后卖{string.Join("、",sales)}，预计收 {proceeds} 金" :
             sale==null ? "保留当前干员" : $"暂不卖，缺格时核对闲置的{sale}";
         int reserve=best==null || t.Reward || shortfall ? 0 : cost;
-        string upgrade=Upgrade(t with {Money=available},plan.Level,reserve,shortfall);
+        string upgrade=actions?.Stay==true && !t.Reward ? "本轮留本，优先补战力" : Upgrade(t with {Money=available},plan.Level,reserve,shortfall);
         if (pair && levelDue && !levelFirst && purchase!=null && !t.Reward) upgrade="先晋升领奖，再看升本";
         if (levelFirst) upgrade += $"。先升再碰，奖励可到 {t.Level+2} 阶";
         if (route==Route.Chiave && !t.Reward && t.Refreshes<4 && t.Money.HasValue && t.Level>=plan.Level && !shortfall && t.Round<14)
@@ -215,7 +227,10 @@ public sealed partial class RunCoach
         }
         var advice=new Advice(plan.Direction, progress, buy, sell, upgrade, skill, targets, purchase, sale, cast,
             live?.Placement ?? "",live?.Comparison ?? "");
-        return advice with {Steps=Sequence(t,route,advice,best,cost,plan.Level,levelFirst,upgradeNow,sales,proceeds,coin,tin)};
+        var power=battle.BattleSummary();
+        if (purchase!=null && battle.BattleReason(purchase) is string worth)
+            power=$"{purchase} · {worth}"+(power.Length==0?"":"\n"+power);
+        return advice with {Power=power,Offer=best,Liquidate=sales,WillLevel=upgradeNow,Steps=Sequence(t,route,advice,best,cost,plan.Level,levelFirst,upgradeNow,sales,proceeds,coin,tin)};
     }
 
     private static string Upgrade(Turn t, int goal, int reserve, bool shortfall)

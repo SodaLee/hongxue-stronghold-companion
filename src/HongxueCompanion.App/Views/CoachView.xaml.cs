@@ -13,6 +13,60 @@ public partial class CoachView : UserControl
     private LiveRoster? _board;
     private RunTracker _tracker=null!;
     private long _promotedUntil;
+    private Route? _followed;
+    private Decisions _actions=Decisions.Empty(), _trial=Decisions.Empty();
+    private Advice? _lastAdvice;
+    private readonly Dictionary<string,(string Preferred,long At)> _alternatives=[];
+    private readonly List<(string Name,int Old,int After,bool Elite)> _undoSales=[];
+    private bool _preview;
+
+    internal void Bought(IReadOnlyList<string> names,int? round)
+    {
+        if (round.HasValue && _lastRound.HasValue && round!=_lastRound) return;
+        foreach(var name in names.Where(_names.Contains))
+        {
+            var prior=_alternatives.GetValueOrDefault(name);
+            _actions.Purchase(name,Environment.TickCount64-prior.At<=5500?prior.Preferred:null);
+            _undoSales.RemoveAll(a=>a.Name==name);
+        }
+        _alternatives.Clear();
+        Render();
+    }
+    private void Skip(object sender,RoutedEventArgs e)
+    {
+        if (_lastAdvice is not { } a) return;
+        var decisions=_preview?_trial:_actions;
+        if (a.Liquidate.Length>0) decisions.Keep.UnionWith(a.Liquidate);
+        else if (a.Offer!=null) decisions.Passed.Add(a.Offer);
+        else if (a.Cast!=null) decisions.OtherTargets.Add(a.Cast);
+        else if (a.WillLevel)
+        {
+            if (_preview) _trial=_trial with {Stay=true};
+            else _actions=_actions with {Stay=true};
+        }
+        Render();
+    }
+    private void Rethink(object sender,RoutedEventArgs e)
+    {
+        if (_preview) _trial=Decisions.Empty();
+        else _actions=Decisions.Empty();
+        _alternatives.Clear();
+        Render();
+    }
+    private void UndoSale(object sender,RoutedEventArgs e)
+    {
+        foreach(var entry in _undoSales.ToArray())
+        {
+            if (_pool.CountOf(entry.Name)!=entry.After) continue;
+            _actions.Sold.Remove(entry.Name);
+            _actions.Keep.Add(entry.Name);
+            Correction?.Invoke(entry.Name,entry.Old,entry.Elite);
+        }
+        _undoSales.Clear();
+        _tracker.CancelSale();
+        InventoryHint.Text="已撤销上次售出推断。";
+        Render();
+    }
     private bool _free,_fallback,_onlyOperators;
     private string _lastSuggestion="";
     internal Func<bool> PurchaseEnabled {get;set;}=()=>true;
@@ -34,30 +88,34 @@ public partial class CoachView : UserControl
         int count=_pool.CountOf(name)+delta;
         if (delta>0 && count-(elite?1:0)>=3) { count-=2; elite=true; _promotedUntil=Environment.TickCount64+20000; }
         _board=null;
+        if (delta==-1) _actions.Sale(name);
+        if (delta==1) _actions.Purchase(name,null);
+        _undoSales.RemoveAll(a=>a.Name==name);
+        _tracker.CancelSale();
         Correction?.Invoke(name,count,delta==0?!elite:elite);
         InventoryHint.Text=$"已校正 {name} ×{count}，仅修改助手记录。";
         Render();
     }
     internal void Reconcile(LiveRoster board,int? money)
     {
-        var frame=board.Observations.LastOrDefault();
-        if (frame is not {PersonalBoard:true} || money is not int funds ||
-            board.Round!=frame.Round || board.Unlocated.Count>0 || frame.UncertainSlots.Length>0 ||
-            board.Units.Any(u=>u.Name==null || u.NeedsReview))
+        var sales=_tracker.ObserveBoard(board,money,_pool,_coach!.SaleValue);
+        if (sales.Count==0) return;
+        _board=board;
+        _undoSales.Clear();
+        foreach(var sold in sales)
         {
-            _tracker.CancelSale();
-            return;
+            int before=_pool.CountOf(sold.Name),after=before-sold.Count;
+            if (after<0) continue;
+            _undoSales.Add((sold.Name,before,after,_pool.IsElite(sold.Name)));
+            _actions.Sale(sold.Name);
+            Correction?.Invoke(sold.Name,after,false);
         }
-        string? sold=_tracker.ObserveSale(frame.Round,frame.Map,funds,board.Units.Select(u=>u.Name!).ToArray(),
-            frame.Frame.Time.ToUnixTimeMilliseconds(),_pool,_coach!.SaleValue);
-        if (sold==null) return;
-        Correction?.Invoke(sold,0,false);
-        InventoryHint.Text=$"按棋盘和资金推断已卖 {sold}。若有误可补记。";
+        InventoryHint.Text="推断已卖 "+string.Join("、",sales.Select(a=>a.Name+" ×"+a.Count));
         Render();
     }
     internal void InventoryChanged(bool promoted)
     {
-        _tracker.CancelSale();
+        if (promoted) _tracker.CancelSale();
         if (promoted) _promotedUntil=Environment.TickCount64+20000;
         if (promoted && !_tracker.Reward(_tracking.TerminalLevel,_shop,true,_free)) _shop=[];
         Render();
@@ -109,8 +167,8 @@ public partial class CoachView : UserControl
             .Select(x=>x.Name).ToHashSet();
         _tracker=new(ops);
         _coach = new(ops,ban);
-        Mode.ItemsSource = new[] { "按开局推荐", "昆图斯 · 不稳定要素", "二本叙拉古 · 贾维",
-            "铃兰叙拉古 · 御守之力", "坚雷 · 远见", "铃兰 · 大炎投资人" };
+        Mode.ItemsSource = new[] { "自动 · 跟随实战", "昆图斯 · 不稳定要素", "二本叙拉古 · 贾维",
+            "铃兰叙拉古 · 御守之力", "坚雷 · 远见", "铃兰 · 大炎投资人", "铃兰 · 自动分流" };
         Mode.SelectedIndex = 0;
         ban.BansChanged += UpdateRanks;
         tracking.PropertyChanged += (_,e) =>
@@ -141,6 +199,7 @@ public partial class CoachView : UserControl
     {
         _recorded = false;
         _tracker.Reset();
+        _followed=null;
         _promotedUntil=0;
         InventoryHint.Text="";
         _lastRound = null;
@@ -154,6 +213,12 @@ public partial class CoachView : UserControl
     private void ResetTurn()
     {
         _busy = true;
+        _actions=Decisions.Empty();
+        _trial=Decisions.Empty();
+        _undoSales.Clear();
+        _alternatives.Clear();
+        _tracker.CancelSale();
+        InventoryHint.Text="";
         _expiry.Stop();
         _shop = [];
         Used.IsChecked=false;
@@ -190,6 +255,7 @@ public partial class CoachView : UserControl
         if (_coach == null) return;
         _busy = true;
         _ranked = _coach.Rank();
+        _followed=null;
         var focus = FocusBox.SelectedItem as string;
         var names = new[]{"按持有池判断变形分支"}.Concat(_coach.FocusChoices()).ToArray();
         FocusBox.ItemsSource = names;
@@ -207,7 +273,7 @@ public partial class CoachView : UserControl
     private void Changed(object sender, RoutedEventArgs e) => Render();
     private void ClearFields() => Round.Text = Level.Text = Money.Text = Cost.Text = Cards.Text = Hand.Text =
         Inv.Text = Vision.Text = Speed.Text = Recruits.Text = Free.Text = Rolls.Text =
-        Archetto.Text = Pepe.Text = Warfarin.Text = Transfers.Text = "";
+        Archetto.Text = Pepe.Text = Warfarin.Text = Transfers.Text = SmallStacks.Text = "";
     private void ClearManual(object sender, RoutedEventArgs e)
     {
         _busy = true;
@@ -222,11 +288,6 @@ public partial class CoachView : UserControl
     private void Render()
     {
         if (_busy || _coach == null || _ranked.Length == 0 || !IsVisible) return;
-        var fit = Mode.SelectedIndex <= 0 ? _ranked[0] : _ranked.Single(x=>(int)x.Route == Mode.SelectedIndex-1);
-        bool chiave = fit.Route == Route.Chiave;
-        Refresh.Visibility = chiave ? Visibility.Visible : Visibility.Collapsed;
-        Used.Visibility = chiave ? Visibility.Collapsed : Visibility.Visible;
-        FocusBox.Visibility = fit.Route == Route.Quintus ? Visibility.Visible : Visibility.Collapsed;
         var warnings = new List<string>();
         int? Read(TextBox box, int? auto, int min,int max,string name)
         {
@@ -276,19 +337,58 @@ public partial class CoachView : UserControl
             realShelf && Environment.TickCount64<_promotedUntil,realShelf && _free);
         if (_fallback && realShelf && !reward) shop=[];
         int? Auto(string n)=>replay || simulate ? null : _tracker.Value(n);
+        bool preview=replay || simulate || !realShelf;
+        if (_preview!=preview)
+        {
+            _preview=preview;
+            _trial=Decisions.Empty();
+            _alternatives.Clear();
+        }
+        var stacks=replay || simulate ? new Dictionary<string,int>() : _tracker.Levels();
+        foreach(var term in Parse(SmallStacks.Text))
+        {
+            var parts=term.Replace('＝','=').Split('=');
+            if (parts.Length==2 && int.TryParse(parts[1],out int value) && value is >=0 and <=9999)
+                stacks[parts[0]]=value;
+            else warnings.Add("层数请写 灵巧=39");
+        }
+        var decisions=preview?_trial:_actions;
         var live=new LiveInputs(Read(Inv,Hundred.IsChecked==true?null:Auto("投资人"),0,9999,"投资人"),
             Read(Vision,Discount.SelectedIndex>0?null:Auto("远见"),0,9999,"远见"),
-            Read(Speed,Auto("迅捷"),0,9999,"迅捷"),Read(Recruits,null,0,999,"获得数"),Read(Free,null,0,99,"免费刷新")??0,
+            Read(Speed,stacks.TryGetValue("迅捷",out int swift)?swift:null,0,9999,"迅捷"),Read(Recruits,null,0,999,"获得数"),Read(Free,null,0,99,"免费刷新")??0,
             Read(Archetto,null,0,999,"开技"),Read(Pepe,null,0,999,"触发"),elites,jobs,
-            simulate || replay ? null : _board,Read(Rolls,null,0,999,"总刷新数"));
+            simulate || replay ? null : _board,Read(Rolls,null,0,999,"总刷新数"),stacks,decisions);
         var t = new Turn(round,level,money,cost,pool,shop,Used.IsChecked == true,Refresh.SelectedIndex,
             Pressure.IsChecked == true,reward,!replay && Level.Text.Length == 0 && hud?.UpgradeMaxed == true,
             Hundred.IsChecked == true,Discount.SelectedIndex,FocusBox.SelectedIndex > 0 ? FocusBox.SelectedItem as string : null,live);
-        var a = _coach.Evaluate(fit.Route,t);
+        bool bellOnly=Mode.SelectedIndex==6;
+        Route? selected=Mode.SelectedIndex is >=1 and <=5 ? (Route)(Mode.SelectedIndex-1) : null;
+        var route=_coach.Follow(t,selected,preview || round==0 ? null : _followed,bellOnly);
+        if (!preview && round>0) _followed=route;
+        var fit=_ranked.Single(f=>f.Route==route);
+        bool chiave=route==Route.Chiave;
+        Refresh.Visibility=chiave?Visibility.Visible:Visibility.Collapsed;
+        Used.Visibility=chiave?Visibility.Collapsed:Visibility.Visible;
+        FocusBox.Visibility=route==Route.Quintus?Visibility.Visible:Visibility.Collapsed;
+        var a=_coach.Evaluate(route,t);
+        _lastAdvice=a;
+        if (!preview && !reward && a.Offer is string offer)
+            foreach(var card in shop) _alternatives[card.Name]=(offer,Environment.TickCount64);
+        if (!selected.HasValue)
+            Opening.Text=(round==0?"开局推荐 · ":"按持有推断 · ")+fit.Label+"。可在上方锁定。";
+        bool changes=decisions.Passed.Count+decisions.Sold.Count+decisions.Keep.Count+decisions.OtherTargets.Count>0 || decisions.Stay;
+        SkipButton.Visibility=!reward && (a.Offer!=null || a.Liquidate.Length>0 ||
+            a.Cast!=null && (route is Route.Suzuran or Route.Siracusa or Route.Quintus) || a.WillLevel && a.Cast==null)
+            ?Visibility.Visible:Visibility.Collapsed;
+        SkipButton.Content=a.Liquidate.Length>0?"保留这些牌":a.Offer!=null?"本轮跳过"+a.Offer:a.Cast!=null?"换个目标":"本轮留本";
+        Reconsider.Visibility=changes?Visibility.Visible:Visibility.Collapsed;
+        UndoButton.Visibility=!preview && _undoSales.Count>0?Visibility.Visible:Visibility.Collapsed;
+        Power.Text=a.Power;
+        Power.Visibility=a.Power.Length>0?Visibility.Visible:Visibility.Collapsed;
         bool manual = new[]{Round,Level,Money,Cost,Cards,Hand}.Any(x=>x.Text.Length>0);
         string stage = round switch { 0=>"待识别", 14=>"首领战",15=>"隐藏战",_=>$"第 {round} 回合" };
         Hud.Text = $"{stage}   ·   {(level == 0 ? "?" : level)} 本   ·   {money?.ToString() ?? "?"} 金" + (manual ? "   ·   手动" : "");
-        Opening.Visibility=Mode.SelectedIndex<=0 ? Visibility.Visible : Visibility.Collapsed;
+        Opening.Visibility=!selected.HasValue ? Visibility.Visible : Visibility.Collapsed;
         Direction.Text = a.Direction;
         Goals.Text = a.Progress;
         Shelf.Text = shop.Length==0 ? "商店待识别" : (reward?"晋升三选一 · 免费  ":"商店  ")+string.Join("、",shop.Select(x=>x.Name));
@@ -325,8 +425,8 @@ public partial class CoachView : UserControl
         Compare.Text=a.Comparison;
         if (simulate) InventoryHint.Text="当前手动推演，清除校正后恢复实时持有。";
         else if (InventoryHint.Text.StartsWith("当前手动推演")) InventoryHint.Text="";
-        Member.IsEnabled=!simulate;
-        EditControls.IsEnabled=!simulate;
+        Member.IsEnabled=!preview;
+        EditControls.IsEnabled=!preview;
         Warnings.Text = string.Join(" · ",warnings.Distinct());
     }
 }

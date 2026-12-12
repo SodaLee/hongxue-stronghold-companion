@@ -1,4 +1,4 @@
-// QuinCoach 0.3 · session-local evidence, with the persisted deploy pool as the source of truth.
+// QuinCoach 0.4 · session-local evidence, with the persisted deploy pool as the source of truth.
 using HongxueCompanion.Core.Models;
 using HongxueCompanion.Core.Services;
 
@@ -60,39 +60,101 @@ public sealed class RunTracker
         return false;
     }
 
-    private sealed record Sample(int Round,string Map,int Wallet,string[] Names,long At);
+    public Dictionary<string,int> Levels()=>stacks.ToDictionary(p=>p.Key,p=>p.Value.Value);
+
+    // Keep the baseline across transient unknown slots and independent wallet/board refreshes.
+    // A member in Unlocated is a missing observation, not evidence against a sale.
+    private sealed record Sample(int Round,string Map,int? Wallet,Dictionary<string,int> Counts,long At);
     private readonly Queue<Sample> recent=[];
-    private string? missing;
-    private long lastFrame;
-    // Count an inferred sale only after the same single disappearance on two
-    // independent complete personal boards and a matching credit in the wallet.
-    public string? ObserveSale(int round,string map,int funds,string[] names,long tick,
-        DeployPoolState pool,Func<string,int> price)
+    private string? pendingDelta;
+    private int confirmations;
+    private Sold[] awaitingPurchase=[];
+    private Sample? paidFrame;
+    private long lastFrame,firstMissing;
+    public sealed record Sold(string Name,int Count);
+    public IReadOnlyList<Sold> ObserveBoard(LiveRoster board,int? funds,DeployPoolState pool,Func<string,int> price)
     {
-        if (lastFrame>=tick) return null;
-        lastFrame=tick;
-        while(recent.TryPeek(out var old) && (old.Round!=round || old.Map!=map || tick-old.At>4000))
-            recent.Dequeue();
-        var now=names.Order(StringComparer.Ordinal).ToArray();
-        string? candidate=null;
-        foreach(var sample in recent)
+        var f=board.Observations.LastOrDefault();
+        if (f==null || f.Round!=board.Round || f.Map!=board.Map)
         {
-            if (sample.Names.Length!=now.Length+1 || sample.Wallet>=funds) continue;
-            var delta=sample.Names.Except(now).Take(2).ToArray();
-            if (delta.Length!=1) continue;
-            var n=delta[0];
-            if (n==null || pool.CountOf(n)!=1 || pool.IsElite(n) || funds-sample.Wallet!=price(n)) continue;
-            if (sample.Names.Where(a=>a!=n).SequenceEqual(now)) {candidate=n; break;}
+            CancelSale(); return [];
         }
-        recent.Enqueue(new(round,map,funds,now,tick));
-        if (candidate!=null && missing==candidate)
+        // A funds-only HUD update may have no fresh mode evidence.
+        // Never accept it as a confirmation. Only compare personal frames.
+        if (!f.PersonalBoard) return [];
+        if (board.Units.Any(u=>u.Name==null || u.NeedsReview) || f.UncertainSlots.Length>0)
         {
-            recent.Clear(); missing=null;
-            return candidate;
+            // Do not throw away the last clean baseline during animation.
+            pendingDelta=null; paidFrame=null;
+            return [];
         }
-        missing=candidate;
-        return null;
+        return ObserveSales(f.Round,f.Map,funds,board.Units.Select(u=>u.Name!).ToArray(),
+            f.Frame.Time.ToUnixTimeMilliseconds(),pool,price,board.Unlocated.Select(m=>m.Name).ToHashSet());
     }
-    public void CancelSale() { recent.Clear(); missing=null; }
+    public string? ObserveSale(int round,string map,int funds,string[] names,long tick,
+        DeployPoolState pool,Func<string,int> price) =>
+        ObserveSales(round,map,funds,names,tick,pool,price).FirstOrDefault()?.Name;
+
+    public IReadOnlyList<Sold> ObserveSales(int round,string map,int? funds,string[] names,long tick,
+        DeployPoolState pool,Func<string,int> price,IReadOnlySet<string>? absent=null)
+    {
+        if (tick<=lastFrame) return [];
+        lastFrame=tick;
+        if (recent.TryPeek(out var first) && (first.Round!=round || first.Map!=map)) CancelSale();
+        while(recent.TryPeek(out var old) && tick-old.At>9000) recent.Dequeue();
+        var now=names.GroupBy(n=>n).ToDictionary(g=>g.Key,g=>g.Count());
+        Sold[] candidates=[];
+        bool paid=false;
+        var contradicted=new HashSet<string>();
+        foreach(var before in recent)
+        {
+            if (now.Any(p=>p.Value>before.Counts.GetValueOrDefault(p.Key))) continue;
+            var removed=before.Counts.Where(p=>p.Value>now.GetValueOrDefault(p.Key))
+                .Select(p=>new Sold(p.Key,p.Value-now.GetValueOrDefault(p.Key))).OrderBy(p=>p.Name,StringComparer.Ordinal).ToArray();
+            if (removed.Length==0 || removed.Any(p=>pool.CountOf(p.Name)!=before.Counts[p.Name] ||
+                pool.IsElite(p.Name) && before.Counts[p.Name]>1)) continue;
+            // A pair becoming one can also be a merge. Require matching payment.
+            int expected=removed.Sum(p=>price(p.Name)*p.Count);
+            bool credit=funds-before.Wallet==expected;
+            bool noWallet=(funds==null || before.Wallet==null) && removed.Length==1 && removed[0].Count==1 &&
+                before.Counts[removed[0].Name]==1 && !pool.IsElite(removed[0].Name) &&
+                absent?.Contains(removed[0].Name)==true && now.Count>0;
+            if (!credit && !noWallet)
+            {
+                if (funds!=null && before.Wallet!=null && removed.Length==1)
+                    contradicted.Add(removed[0].Name);
+                continue;
+            }
+            if (!paid || credit && removed.Sum(p=>p.Count)>candidates.Sum(p=>p.Count))
+            {
+                candidates=removed;
+                paid=credit;
+            }
+        }
+        var current=new Sample(round,map,funds,now,tick);
+        recent.Enqueue(current);
+        // A shopper can spend the credited coins before a second screenshot.
+        // Require the exact earlier credit and all remaining units plus a new, different card.
+        if (!paid && paidFrame is {} last && tick-last.At<=2500 &&
+            last.Counts.All(p=>now.GetValueOrDefault(p.Key)>=p.Value) &&
+            now.Any(p=>last.Counts.GetValueOrDefault(p.Key)<p.Value) &&
+            awaitingPurchase.All(s=>now.GetValueOrDefault(s.Name)==last.Counts.GetValueOrDefault(s.Name) &&
+                pool.CountOf(s.Name)==s.Count+now.GetValueOrDefault(s.Name)))
+        {
+            candidates=awaitingPurchase;
+            paid=true;
+        }
+        paidFrame=paid ? current : null;
+        awaitingPurchase=paid ? candidates : [];
+        if (candidates.Length==0 || !paid && contradicted.Contains(candidates[0].Name)) {pendingDelta=null; return [];}
+        string delta=string.Join("|",candidates.Select(p=>p.Name+"#"+p.Count))+(paid?"$":"?");
+        if (pendingDelta!=delta) {pendingDelta=delta; confirmations=0;firstMissing=tick;}
+        confirmations++;
+        if (confirmations<(paid?2:5) || tick-firstMissing<(paid?120:2200)) return [];
+        CancelSale();
+        recent.Enqueue(new(round,map,funds,now,tick));
+        return candidates;
+    }
+    public void CancelSale() { recent.Clear(); pendingDelta=null; paidFrame=null; awaitingPurchase=[]; }
     public void Reset() { pending.Clear(); stacks.Clear(); CancelSale(); lastFrame=0; }
 }

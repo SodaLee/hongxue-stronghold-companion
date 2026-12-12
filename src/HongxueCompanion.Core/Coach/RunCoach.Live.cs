@@ -7,7 +7,8 @@ namespace HongxueCompanion.Core.Coach;
 public sealed record LiveInputs(int? Investment = null, int? Vision = null, int? Speed = null,
     int? Recruits = null, int Free = 0, int? Casts = null, int? Controls = null,
     int? EliteWarfarins = null, IReadOnlyDictionary<string,string>? Transfers = null,
-    LiveRoster? Board = null, int? Rolls = null);
+    LiveRoster? Board = null, int? Rolls = null,
+    IReadOnlyDictionary<string,int>? Stacks=null, Decisions? Actions=null);
 
 public sealed partial class RunCoach
 {
@@ -29,7 +30,7 @@ public sealed partial class RunCoach
         bool Sir => route is Route.Chiave or Route.Siracusa;
         bool Bell => route is Route.Siracusa or Route.Suzuran;
         bool Grow => t.Round<14;
-        bool Chase => Bell && !t.Pressure && t.Round<=10 && Invest<100 && c.Supply("投资人")>=3
+        bool Chase => Bell && x.Actions?.Sold.Any(n=>c.Has(n,"投资人"))!=true && !t.Pressure && t.Round<=10 && Invest<100 && c.Supply("投资人")>=3
             && !c._ban.IsCovenantBanned("投资人");
         int? Layers => x.Investment ?? (t.Investment100 ? 100 : null);
         int Invest => Layers ?? 0;
@@ -57,7 +58,7 @@ public sealed partial class RunCoach
         public Situation(RunCoach coach,Route id,Turn turn,HashSet<string> owned,List<ShopItem> offers)
         {
             c=coach; route=id; t=turn; x=t.Live ?? new();
-            hand=new(owned); shelf=offers.Select(o=>o.Name).ToHashSet();
+            hand=new(owned); shelf=offers.Select(o=>o.Name).Where(n=>t.Reward || x.Actions?.Passed.Contains(n)!=true && x.Actions?.Sold.Contains(n)!=true).ToHashSet();
             var board=x.Board?.Round==t.Round ? x.Board : null;
             units=board?.Units.Where(u=>!u.NeedsReview && u.Name!=null && c.Ok(u.Name)).ToList() ?? [];
             observed=board?.Bought.Count ?? 0;
@@ -106,6 +107,10 @@ public sealed partial class RunCoach
             if (route==Route.Suzuran) goals[0]=("炎",Count("炎")>=3 && c.Supply("炎")>=6 && t.Round>=9 ? 6 : 3);
             if (route==Route.DurNar && t.Level==4 && !t.Pressure && Grow && Discount==2) level=Math.Max(level,5);
             string goal=Goal();
+            if (x.Actions?.Sold.Any(n=>c.Has(n,"投资人"))==true && Bell && !Active)
+                goal="本轮已卖投资人，暂停追三投资人，优先当前战力。";
+            if (x.Actions is { } choices && choices.Passed.Concat(choices.Sold).Any(n=>goal.Contains(n)))
+                goal="已按本轮买卖调整，先用现有阵容补战力。";
             if (t.Pressure) goal="先稳阻挡与治疗。"+goal;
             if (TinFirst && !t.Used && Grow) goal="锡人可立即过百。先给御守，再买有获得时效果的干员。";
             if (ClosingInvestor) goal=$"先看第三名投资人（{string.Join("、",Thirds)}），凑齐后再触发获得时。";
@@ -130,7 +135,8 @@ public sealed partial class RunCoach
                 return $"二本四刷还需 {4-t.Refreshes} 次，扣掉免费次数至少留 {Math.Max(0,4-t.Refreshes-x.Free)} 金。";
             if (!Sir && Count("炎")<3) return $"补三炎，还差 {3-Count("炎")} 人。优先能立刻给炎叠层的干员。";
 
-            if (Sir && x.Speed is <40 && hand.Contains("忍冬")) return $"迅捷差 {40-x.Speed} 层到 40，优先忍冬双叠，检查第二名迅捷。";
+            if (Sir && Current("迅捷") is int speed && speed+Passive("迅捷")<40 && hand.Contains("忍冬"))
+                return $"迅捷算上休整还差 {40-speed-Passive("迅捷")} 层，检查是否已激活。";
             if (Sir) return Count("叙拉古")<6 ? $"主叠叙拉古，六叙还差 {6-Count("叙拉古")} 人，先上不同名。" :
                 "六叙齐，保住人数，补精锐和输出。";
             if (Chase && !Active) return $"炎已开，找 {3-Count("投资人")} 名不同投资人，先留整备区。";
@@ -168,7 +174,7 @@ public sealed partial class RunCoach
             if (Bell && n=="铃兰" && Targets().Count()>1 && t.Round<=10) return 42;
             if (Bell && n=="可露希尔" && Active && Invest<100 && Hires>1) return 72;
             if (Bell && n=="诗怀雅" && t.Money<=3) return 45;
-            if (Sir && n=="忍冬" && (Times>1 || x.Speed<40)) return 58;
+            if (Sir && n=="忍冬" && (Times>1 || Current("迅捷")+Passive("迅捷")<40)) return 58;
             if (Sir && n=="安洁莉娜" && Rolls>=3) return 40;
             if (route==Route.Chiave && n=="奥斯塔" && 4-t.Refreshes>x.Free) return 12;
             if (route==Route.Suzuran && n is "风絮" or "夕" && Hires>=4) return 40;

@@ -567,6 +567,8 @@ public partial class OcrScannerService
             // Funds-only and throttled HUD reads may carry the previous round.
             var hud = await EconomyReader!.ReadPreparationAsync(image, pixels.Width, pixels.Height);
             if (!hud.IsPreparation || hud.Round != round) return false;
+            // Carry fresh mode evidence from the same image even during throttled economy scans.
+            if (hud.Mode!=null) { mode=hud.Mode; freshMode=true; }
         }
         if (!uncovered && connection is { IsAdb: false } && CaptureRosterWindow is { } capture)
         {
@@ -579,6 +581,7 @@ public partial class OcrScannerService
             var hud = await EconomyReader!.ReadPreparationAsync(clean, fresh.Width, fresh.Height);
             if (!hud.IsPreparation || hud.Round != round || connection.FindGameWindow() != hwnd) return false;
             (image, pixels, board) = (clean, fresh, match);
+            if (hud.Mode!=null) { mode=hud.Mode; freshMode=true; }
         }
         var previous = LiveRoster;
         if (ObserveField(image, pixels, board, round, cards, wallet, shopOpen, tick, run, connection,

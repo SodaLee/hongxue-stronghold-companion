@@ -876,6 +876,7 @@ public partial class OcrScannerService : IDisposable
                 (economy, observedMode, observedPhase) = await ReadEconomyAsync(screenshot, imgWidth, imgHeight, connection, runRevision, captureRevision, false, rawItems, hudOnly: true);
             bool fieldSettled;
             bool fieldReadForStatus = false;
+            int? coachWallet = null;
             lock (_runLock)
             {
                 if (boardMatch is not null && LiveFieldReader.IsDragging(pixels!))
@@ -891,8 +892,9 @@ public partial class OcrScannerService : IDisposable
                 var fieldWallet = economy;
                 bool needsBalance;
                 lock (_runLock) needsBalance = _liveState?.NeedsBalance(rawItems) ?? true;
-                if (fieldWallet == null && needsBalance && shopOpenThisScan && EconomyReader != null)
+                if (fieldWallet?.Money == null && (needsBalance || CoachBoard != null) && shopOpenThisScan && EconomyReader != null)
                     fieldWallet = fieldHud with { Money = await EconomyReader.ReadMoneyAsync(screenshot,imgWidth,imgHeight) };
+                coachWallet = fieldWallet?.Money;
                 fieldReadForStatus = await ObserveAutomaticFieldAsync(screenshot, pixels!, boardMatch, fieldRound, rawItems, fieldWallet,
                     shopOpenThisScan, frameTick, runRevision, connection, captureRevision, fieldHud.Mode, observedMode != null, uncovered, observedPhase);
             }
@@ -918,7 +920,7 @@ public partial class OcrScannerService : IDisposable
             else if (!shopOccluded && !shopOpenThisScan)
                 lock (_runLock) _liveState?.HideShop(frameTick);
             if (fieldReadForStatus && !shopOccluded && !observedEnemyFrame)
-                CoachBoard?.Invoke(LiveRoster,(economy ?? CurrentEconomy)?.Money,captureRevision,runRevision);
+                CoachBoard?.Invoke(LiveRoster,coachWallet,captureRevision,runRevision);
             if (!shopOccluded && !observedEnemyFrame && LayerReader is { } reader && frameTick-_lastLayers>=1000 &&
                 (economy ?? CurrentEconomy) is { Round:int layerRound } && Pixels() is { } scene &&
                 Interlocked.Exchange(ref _layersBusy,1)==0)

@@ -46,6 +46,8 @@
      <TextBlock x:Name="After" FontSize="14" LineHeight="22" Style="{StaticResource Body}"/>
      <TextBlock x:Name="Cast" Style="{StaticResource Body}" Margin="0,5,0,0"/>
      <WrapPanel Margin="0,4,0,0">
+      <Button x:Name="SkipButton" Click="Skip" Style="{StaticResource SmallActionButton}" Padding="6,4" Margin="0,0,6,5"/>
+      <Button x:Name="Reconsider" Content="恢复候选" Click="Rethink" Style="{StaticResource SmallActionButton}" Padding="6,4" Margin="0,0,6,5"/>
       <CheckBox x:Name="Used" Content="指令已用" Click="Changed" Margin="0,3,12,3" Foreground="{DynamicResource TextPrimaryBrush}"/>
       <ComboBox x:Name="Refresh" SelectionChanged="Changed" Visibility="Collapsed" Margin="0,0,6,3" FontSize="11"/>
       <CheckBox x:Name="Pressure" Content="场面承压" Click="Changed" Margin="0,3,9,3" Foreground="{DynamicResource TextPrimaryBrush}"/>
@@ -56,6 +58,7 @@
     <StackPanel>
      <TextBlock x:Name="Shelf" Style="{StaticResource Label}"/>
      <TextBlock x:Name="Layers" Style="{StaticResource Body}" Margin="0,4"/>
+     <TextBlock x:Name="Power" Style="{StaticResource Caption}" Margin="0,0,0,5"/>
      <TextBlock x:Name="Held" Style="{StaticResource Body}"/>
      <WrapPanel x:Name="EditControls" Margin="0,6,0,2">
       <ComboBox x:Name="Member" Width="106" FontSize="12" IsEditable="True" ToolTip="选择或输入干员姓名"/>
@@ -63,6 +66,7 @@
       <Button Content="补记 +1" Click="AddOne" Style="{StaticResource SmallActionButton}" Margin="4,0,0,0" Padding="5,3"/>
       <Button Content="切换精锐" Click="ToggleElite" Style="{StaticResource SmallActionButton}" Margin="4,0,0,0" Padding="5,3"/>
      </WrapPanel>
+     <Button x:Name="UndoButton" Click="UndoSale" Content="撤销售出推断" Style="{StaticResource SmallActionButton}" HorizontalAlignment="Left" Padding="6,4" Margin="0,3"/>
      <TextBlock x:Name="InventoryHint" Style="{StaticResource Caption}"/>
      <TextBlock x:Name="Direction" Style="{StaticResource Body}" Margin="0,6,0,0"/>
      <TextBlock x:Name="Goals" Style="{StaticResource Caption}"/>
@@ -120,7 +124,9 @@
         <TextBlock Style="{StaticResource Caption}" Text="填预计开技和周围八格沉睡／眩晕次数，留空按上限。精锐华法琳填上场的精锐华法琳数。获得数含奖励。"/>
         <TextBlock Style="{StaticResource Caption}" Text="已转职 · 例如 忍冬=谢拉格 空弦=灵巧"/>
         <TextBox x:Name="Transfers" MaxLength="150" TextWrapping="Wrap" TextChanged="Changed"/>
-        <TextBlock Style="{StaticResource Caption}" Text="本轮有效。具体层数优先于下方档位。"/>
+        <TextBlock Style="{StaticResource Caption}" Text="小盟约层数 · 例如 灵巧=39 坚守=21"/>
+        <TextBox x:Name="SmallStacks" MaxLength="150" TextWrapping="Wrap" TextChanged="Changed"/>
+        <TextBlock Style="{StaticResource Caption}" Text="本轮有效，未填则跟随识别。"/>
        </StackPanel>
 
        <TextBlock x:Name="Warnings" Style="{StaticResource Caption}"/>
@@ -128,7 +134,7 @@
      </Expander>
     </StackPanel>
    </Border>
-   <TextBlock Text="QuinCoach 0.3   ·   规程 1.0.1" Style="{StaticResource Caption}"/>
+   <TextBlock Text="QuinCoach 0.4   ·   规程 1.0.1" Style="{StaticResource Caption}"/>
   </StackPanel>
  </ScrollViewer>
 </UserControl>

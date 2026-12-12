@@ -693,6 +693,7 @@ public partial class App : Application
         _ocrScanner.PurchasesDetected += (names, captureRevision, runRevision) => Dispatcher.Invoke(() =>
         {
             if (captureRevision != captureService.Connection.CaptureRevision || runRevision != _ocrScanner.RunRevision) return;
+            coach.Bought(names,_ocrScanner.LastPurchase.Round);
             deploy.ApplyRecognizedPurchases(names, _ocrScanner.LastPurchase.OfferedAt, _ocrScanner.LastPurchase.Round);
         });
         void DrawGameOverlay(BoardMatch? match)

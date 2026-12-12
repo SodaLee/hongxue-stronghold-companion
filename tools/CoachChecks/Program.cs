@@ -192,6 +192,91 @@ var protectedUnit=coach.Evaluate(DurNar,Sample(6,4,"慕斯","空弦",2,5) with {
 Check(protectedUnit.Sale==null && protectedUnit.Purchase==null,"protect field");
 var donated=coach.Evaluate(Suzuran,Sample(5,3,"诗怀雅 慕斯","风絮",2,5));
 Check(donated.Steps.First().Contains("诗怀雅") && donated.Steps.All(step=>!step.Contains("卖慕斯")),"use coin before sale");
+// Adaptive play and per-round overrides.
+{
+    Check(coach.Follow(Sample(6,4,"车尔尼 折光 黑键"),null,DurNar)==Quintus,"follow a distinct Quintus branch");
+    var yanRun=Sample(5,3,"拜松 截云 诗怀雅");
+    Check(coach.Follow(yanRun,null,DurNar)==Suzuran,"follow actual Yan cards");
+    Check(coach.Follow(yanRun,DurNar)==DurNar,"keep explicit lock");
+    Check(coach.Follow(Sample(2,1,"镜匠"),null,DurNar)==DurNar,"no route switch from one flex pick");
+    Check(coach.Follow(Sample(7,4,"忍冬 拉普兰德 奥斯塔"),null,Suzuran,true)==Siracusa,"switch between charm builds");
+    foreach(var r in Enum.GetValues<Route>())
+    {
+        var first=coach.Evaluate(r,Sample(1,1,"","镜匠 卡达"));
+        Check(first.Offer=="镜匠","early blocker "+r+" got "+first.Offer);
+    }
+    Check(coach.Evaluate(Suzuran,Sample(2,2,"拜松","镜匠 截云")).Offer=="截云","ranged behind frontline");
+    var decisions=Decisions.Empty();
+    decisions.Purchase("截云","镜匠");
+    var changed=coach.Evaluate(Suzuran,Sample(2,2,"截云","镜匠 角峰") with {Live=new(Actions:decisions)});
+    Check(changed.Offer!="镜匠" && !changed.Targets.Contains("镜匠") && changed.Cast=="截云","change shop and keep current charm");
+    decisions.Sale("锡人");
+    var abandon=coach.Evaluate(Suzuran,Sample(6,4,"截云 山 可露希尔","锡人") with {Live=new(Actions:decisions)});
+    Check(abandon.Offer==null && !abandon.Targets.Contains("锡人") && abandon.Direction.Contains("暂停"),"no buyback after abandoning investment");
+    decisions.OtherTargets.Add("截云");
+    Check(coach.Evaluate(Suzuran,Sample(3,2,"截云 拜松") with {Live=new(Actions:decisions)}).Cast=="拜松","alternate target");
+    Check(coach.Evaluate(Suzuran,Sample(3,2,"截云 拜松","镜匠") with {Live=new(Actions:Decisions.Empty())}).Offer=="镜匠","fresh round releases passes");
+}
+// Compare identical cards before and after a passive breakpoint.
+{
+    var stacks=new Dictionary<string,int>{{"灵巧",39}};
+    var t39=Sample(8,5,"黍 仇白 华法琳 拜松 镜匠") with {Live=new(Stacks:stacks)};
+    var lineup=new LiveRoster("m",8,[Unit("黍",0,0),Unit("仇白",1,0),Unit("华法琳",2,0),Unit("拜松",3,0),Unit("镜匠",1,-1)]);
+    var bench39=t39 with {Live=new(Stacks:stacks,Board:lineup)};
+    var low=coach.Evaluate(Suzuran,bench39);
+    Check(low.Cast=="仇白" && low.Skill.Contains("跨 40"),"normal mirror on bench "+low.Skill);
+    var capped=coach.Evaluate(Suzuran,t39 with {Live=new(Stacks:new Dictionary<string,int>{{"灵巧",40}},Board:lineup)});
+    Check(capped.Cast=="黍","after haste threshold "+capped.Skill);
+    var onField=coach.Evaluate(Suzuran,t39 with {Live=new(Stacks:stacks,Board:lineup with {Units=[..lineup.Units.Take(4),Unit("镜匠",4,0)]})});
+    Check(onField.Cast=="黍" && onField.Power.Contains("39 → 40"),"deployed mirror "+onField.Skill+onField.Power);
+    t39.Pool.SetElite("镜匠",true);
+    var elite39=coach.Evaluate(Suzuran,bench39);
+    Check(elite39.Cast=="黍" && elite39.Power.Contains("39 → 40"),"elite mirror works from bench, only once");
+    var swiftOffer=coach.Evaluate(Siracusa,Sample(8,5,"忍冬","W") with {Live=new(Speed:28)});
+    Check(swiftOffer.Offer=="W" && swiftOffer.Power.Contains("迅捷 +12"),"complete swift through shop");
+    var swiftEnd=coach.Evaluate(Siracusa,Sample(8,5,"忍冬 W") with {Live=new(Speed:28)});
+    Check(swiftEnd.Power.Contains("28 → 40") && !swiftEnd.Skill.Contains("跨 40"),"no duplicate credit for swift");
+    // At 33, Qiu Bai gives six (39) while the transferred Degenbrecher gives eight (41).
+    var trans=coach.Evaluate(Suzuran,Sample(8,5,"黍 锏 仇白") with {Live=new(Stacks:new Dictionary<string,int>{{"灵巧",33}},Transfers:new Dictionary<string,string>{{"锏","灵巧"}})});
+    Check(trans.Cast=="锏" && trans.Skill.Contains("跨 40"),"job adds effective combat layers "+trans.Skill);
+    var partner=coach.Evaluate(Suzuran,Sample(8,5,"截云","灰喉") with {Live=new(Stacks:new Dictionary<string,int>{{"精准",50}})});
+    Check(partner.Offer=="灰喉" && partner.Power.Contains("第 2 名精准"),"activate accumulated precision "+partner.Power);
+}
+// Board history with unlocated members, duplicate samples, delayed wallet and merges.
+{
+    var ledger=new RunTracker(ops);
+    var sp=Sample(4,2,"慕斯 渡桥").Pool;
+    LiveRoster Scene(long tick,bool missing=true,bool own=true)
+    {
+        LiveUnit[] units=missing?[Unit("渡桥",1,0)]:[Unit("渡桥",1,0),Unit("慕斯",0,-1)];
+        return new LiveRoster("m",4,units){
+            Unlocated=missing?[new FieldMemoryLocation(1,"慕斯",new FieldSlot(0,-1))]:[],
+            Observations=[new FieldObservation(Guid.Empty,new SampleFrame(DateTimeOffset.FromUnixTimeMilliseconds(tick),"",[]),"m",4,units,[]){PersonalBoard=own}]};
+    }
+    int Seen(long tick,int? money,bool missing=true,bool own=true)=>ledger.ObserveBoard(Scene(tick,missing,own),money,sp,coach.SaleValue).Count;
+    Check(Seen(1,3,false)==0 && Seen(500,3)==0 && Seen(900,4)==0 && Seen(900,4)==0 && Seen(1200,4)==1,"unlocated sale with late credit");
+    ledger.Reset();
+    Check(Seen(1,3,false)==0 && Seen(500,4)==0 && Seen(800,4,false)==0 && Seen(1300,4,true,false)==0 && Seen(2000,4)==0,"transient missing or enemy");
+    ledger.Reset();
+    Check(Seen(1,null,false)==0 && Seen(500,null)==0 && Seen(1200,null)==0 && Seen(1800,null)==0 && Seen(2300,null)==0 && Seen(3000,null)==1,"persistent single missing without funds");
+    ledger.Reset();
+    IReadOnlyList<RunTracker.Sold> Observe(long tick,int funds,params string[] names)=>ledger.ObserveSales(4,"m",funds,names,tick,sp,coach.SaleValue);
+    Observe(1,2,"慕斯","渡桥"); Observe(401,3,"渡桥");
+    Check(Observe(1000,0,"渡桥","截云") is [{Name:"慕斯"}],"confirmed credit spent immediately");
+    ledger.Reset();
+    Check(Seen(1,3,false)==0 && Seen(500,4)==0 && Seen(700,4,true,false)==0 && Seen(1000,4)==1,"count only personal observations");
+    ledger.Reset();
+    sp.SetCount("慕斯",2);
+    Observe(1,2,"慕斯","慕斯","渡桥"); Observe(501,3,"慕斯","渡桥");
+    Check(Observe(801,3,"慕斯","渡桥") is [{Name:"慕斯",Count:1}],"sell one of two");
+    ledger.Reset();
+    Observe(1,2,"慕斯","慕斯","渡桥"); Observe(501,2,"慕斯","渡桥");
+    Check(Observe(801,2,"慕斯","渡桥").Count==0,"merge is not a sale");
+    ledger.Reset();
+    sp.SetCount("慕斯",1); sp.SetCount("铸铁",1);
+    Observe(1,2,"慕斯","渡桥","铸铁"); Observe(500,3,"渡桥","铸铁"); Observe(900,5,"渡桥");
+    Check(Observe(1400,5,"渡桥").Count==2,"two sales with different prices");
+}
 bans.SetBans(valid);
 Check(coach.Rank().All(x=>!x.Viable),"no automatic fallback");
 bans.ClearBans();

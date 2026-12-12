@@ -7,7 +7,7 @@ public sealed partial class RunCoach
     {
         int Tin => 4*Grade("锡人")*Times;
         int Closure(int extra) => On("可露希尔") && Active ? Math.Min(8,Hires+extra)*2*Grade("可露希尔") : 0;
-        bool TinFirst => Active && hand.Contains("锡人") && Invest<100 && Invest+Tin>=100 &&
+        bool TinFirst => x.Actions?.OtherTargets.Contains("锡人")!=true && Active && hand.Contains("锡人") && Invest<100 && Invest+Tin>=100 &&
             Grow && !t.Pressure && (Invest+Closure(0)<100 || shelf.Any(n=>n is "忍冬" or "黍" or "诗怀雅" or "仇白"));
         record Choice(string Name,int Value,string Effect);
 
@@ -19,15 +19,31 @@ public sealed partial class RunCoach
             {
                 if (next && !On(n)) continue;
                 int k=Grade(n)*Times;
-                void Add(int priority,string effect) => choices.Add(new(n,priority,effect));
+                void Add(int priority,string effect)
+                {
+                    var (score,why)=Marginal(n,k);
+                    choices.Add(new(n,priority+score,effect+(score>0 ? $"。{why}" : "")));
+                }
                 switch(n)
                 {
                     case "锡人" when Active && Invest<100 && Grow && !t.Pressure:
                         if (TinFirst || Chase && Invest+Closure(0)<100)
                             Add(TinFirst ? 155 : t.Round<=9 && Invest+Tin+Closure(0)>=100 ? 118 : 45,$"投资人 +{Tin}");
                         break;
+                    case "锏" or "哈洛德" when Marginal(n,k).Score>0:
+                        Add(35,$"{string.Join("、",Bonds(n))}各 +{(n=="锏"?8:4)*k}（无需激活）"); break;
+                    case "逻各斯" when Enabled("奥术") && Current("奥术")!=null:
+                        Add(42,$"奥术 +{10*k}，远见 +{5*k}"); break;
+                    case "霜叶" when Enabled("灵巧") && Current("灵巧")!=null: Add(28,$"灵巧 +{2*k}"); break;
+                    case "雪猎" when Enabled("精准") && Current("精准")!=null: Add(40,$"谢拉格、精准各 +{4*k}"); break;
+                    case "灰喉" when Enabled("精准") && Current("精准")!=null: Add(26,$"精准 +{2*k}"); break;
+                    case "摆渡人" when Enabled("坚守") || Enabled("不屈"): Add(25,$"坚守、不屈各 +{k}"); break;
+                    case "忍冬" when !Sir && Marginal(n,k).Score>0:
+                        Add(32,$"{string.Join("、",Bonds(n))}各 +{6*k}"); break;
+                    case "仇白" when Sir && Enabled("灵巧") && Current("灵巧")!=null: Add(35,$"炎、灵巧各 +{6*k}"); break;
+                    case "拜松" when Sir && Enabled("坚守") && Current("坚守")!=null: Add(36,$"炎、坚守各 +{2*k}"); break;
                     case "忍冬" when Sir:
-                        Add(90+6*k+(x.Speed<40?12:0)+(jobs.ContainsKey(n)?12:0),
+                        Add(90+6*k+(Current("迅捷")+Passive("迅捷")<40?12:0)+(jobs.ContainsKey(n)?12:0),
                             $"{string.Join("、",Bonds(n))}各 +{6*k}（无需激活）");
                         break;
                     case "拉普兰德" when Sir: Add(46+3*k,$"叙拉古 +{3*k}"); break;
@@ -38,7 +54,7 @@ public sealed partial class RunCoach
                         Add(t.Money<3 && !next ? 135 : t.Round<10 && !t.Pressure ? 64+2*k : 30,$"盟约之币 ×{k}，使用后重算");
                         break;
                     case "黍" when !Sir: Add(68+8*k,$"炎 +{8*k}，远见 +{4*k}"); break;
-                    case "仇白" when !Sir: Add(66+6*k+(Enabled("灵巧")?10:0),$"炎、灵巧各 +{6*k}"); break;
+                    case "仇白" when !Sir: Add(66+6*k+(Enabled("灵巧") && Current("灵巧")==null ? 10:0),$"炎、灵巧各 +{6*k}"); break;
                     case "截云" when !Sir:
                         Add(61+t.Level*k,t.Level>0?$"炎 +{t.Level*k}":$"炎 +当前本数 ×{k}，本数待识别");
                         break;
@@ -57,7 +73,7 @@ public sealed partial class RunCoach
                         !Grow && n is "诗怀雅" or "角峰" or "奥斯塔") continue;
                     choices.Add(new(n,Grade(n),"按单次效果结算 · "+gain.TraitDescription.Replace("<获得时>","").Split('；',(char)10)[0]));
                 }
-            return choices.OrderByDescending(y=>y.Value).ThenBy(y=>y.Name,StringComparer.Ordinal).ToList();
+            return choices.Where(y=>next || x.Actions?.OtherTargets.Contains(y.Name)!=true).OrderByDescending(y=>y.Value).ThenBy(y=>y.Name,StringComparer.Ordinal).ToList();
         }
 
         (string,string?) Charm(string? purchase,string? frozen)
@@ -83,10 +99,10 @@ public sealed partial class RunCoach
             if (list.Count==0) return (purchase is "忍冬" or "黍" or "仇白" or "截云" or "诗怀雅" or "拉普兰德" or "拜松" ?
                 $"买入{purchase}后再给御守，先检查精锐与投资人。" : "等待可用的获得时目标。"+face,null);
             var pick=list[0];
-            if (frozen!=null && hand.Contains("诗怀雅") && Grow && !TinFirst)
+            if (frozen!=null && list.Any(y=>y.Name=="诗怀雅") && Grow && !TinFirst && pick.Value<120)
                 pick=list.First(y=>y.Name=="诗怀雅");
             if (purchase is "忍冬" or "黍" or "仇白" or "截云" && !hand.Contains(purchase)
-                && pick.Name is "拜松" or "角峰" or "拉普兰德" or "奥斯塔")
+                && pick.Name is "拜松" or "角峰" or "拉普兰德" or "奥斯塔" && pick.Value<100)
                 return ($"先拿{purchase}，再比较御守目标。"+face,null);
             string multiple=Times==3?"三次":Times==2?"两次":"一次";
             var spare=list.FirstOrDefault(y=>y.Name!=pick.Name);
@@ -103,8 +119,8 @@ public sealed partial class RunCoach
                 return ("可露希尔",$"投资人再 +{end}",Invest+end*2>=100 || t.Round<=9);
             if (Sir && On("安洁莉娜") && Enabled("叙拉古") && Rolls>0)
                 return ("安洁莉娜",$"叙拉古再 +{2*Math.Min(4,Rolls)*Grade("安洁莉娜")}",Rolls>=3);
-            if (Sir && On("W") && Enabled("迅捷") && x.Speed is <40)
-                return ("W",$"迅捷再 +{12*Grade("W")}",x.Speed+12*Grade("W")<40);
+            if (Sir && On("W") && Enabled("迅捷") && Current("迅捷") is <40)
+                return ("W",$"迅捷再 +{12*Grade("W")}",Current("迅捷")+Passive("迅捷")<40);
             if (!Sir && Enabled("炎"))
             {
                 int Gain(string n,int cap)=>On(n)?Math.Min(cap,Hires+extra)*2*Grade(n):0;

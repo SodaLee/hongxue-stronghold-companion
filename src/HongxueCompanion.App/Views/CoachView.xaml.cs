@@ -2,6 +2,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using HongxueCompanion.Core.Coach;
+using HongxueCompanion.Core.Services;
 using HongxueCompanion.Core.Models;
 using HongxueCompanion.Core.ViewModels;
 
@@ -9,6 +10,13 @@ namespace HongxueCompanion.App.Views;
 
 public partial class CoachView : UserControl
 {
+    private LiveRoster? _board;
+    private Dictionary<string,string> _jobMap = [];
+    internal void SetBoard(LiveRoster board)
+    {
+        _board=board;
+        Render();
+    }
     private RunCoach? _coach;
     private BanViewModel _ban = null!;
     private TrackingViewModel _tracking = null!;
@@ -32,8 +40,9 @@ public partial class CoachView : UserControl
         IsVisibleChanged += (_,_) => { if (IsVisible) Render(); };
     }
 
-    internal void Connect(IEnumerable<Operator> ops, BanViewModel ban, TrackingViewModel tracking, DeployPoolState pool)
+    internal void Connect(IEnumerable<Operator> ops, BanViewModel ban, TrackingViewModel tracking, DeployPoolState pool, Dictionary<string,string> jobs)
     {
+        _jobMap=jobs;
         _ban = ban;
         _pool = pool;
         _tracking = tracking;
@@ -72,6 +81,7 @@ public partial class CoachView : UserControl
     {
         _recorded = false;
         _lastRound = null;
+        _board = null;
         ResetTurn();
         Mode.SelectedIndex = FocusBox.SelectedIndex = Discount.SelectedIndex = 0;
         Hundred.IsChecked = Pressure.IsChecked = false;
@@ -124,7 +134,9 @@ public partial class CoachView : UserControl
     private void ToggleRank(object sender, RoutedEventArgs e) =>
         Ranking.Visibility = Ranking.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
     private void Changed(object sender, RoutedEventArgs e) => Render();
-    private void ClearFields() => Round.Text = Level.Text = Money.Text = Cost.Text = Cards.Text = Hand.Text = "";
+    private void ClearFields() => Round.Text = Level.Text = Money.Text = Cost.Text = Cards.Text = Hand.Text =
+        Inv.Text = Vision.Text = Speed.Text = Recruits.Text = Free.Text = Rolls.Text =
+        Archetto.Text = Pepe.Text = Warfarin.Text = Transfers.Text = "";
     private void ClearManual(object sender, RoutedEventArgs e)
     {
         _busy = true;
@@ -175,21 +187,40 @@ public partial class CoachView : UserControl
             shop = Parse(Cards.Text).Where(n=>n!="-").Select(n=>new ShopItem {Name=n}).ToArray();
         foreach (var n in shop.Select(x=>x.Name).Concat(pool.Owned).Distinct())
             if (!_names.Contains(n) || _ban.IsBanned(n)) warnings.Add("请核对 " + n);
+        bool simulate=!string.IsNullOrWhiteSpace(Hand.Text);
+        var jobs=new Dictionary<string,string>();
+        foreach(var raw in Parse(Transfers.Text))
+        {
+            var pair=raw.Replace('＝','=').Split('=');
+            if (pair.Length!=2 || !_names.Contains(pair[0]) ||
+                !_jobMap.ContainsValue(_jobMap.GetValueOrDefault(pair[1],pair[1])) ||
+                !jobs.TryAdd(pair[0],_jobMap.GetValueOrDefault(pair[1],pair[1])))
+                warnings.Add("转职未采用 "+raw);
+        }
+        int? elites=Read(Warfarin,simulate ? Parse(Hand.Text).Count(n=>n=="华法琳*") : null,0,9,"精锐华法琳");
+        var live=new LiveInputs(Read(Inv,null,0,9999,"投资人"),Read(Vision,null,0,9999,"远见"),
+            Read(Speed,null,0,9999,"迅捷"),Read(Recruits,null,0,999,"获得数"),Read(Free,null,0,99,"免费刷新")??0,
+            Read(Archetto,null,0,999,"开技"),Read(Pepe,null,0,999,"触发"),elites,jobs,
+            simulate || replay ? null : _board,Read(Rolls,null,0,999,"总刷新数"));
         var t = new Turn(round,level,money,cost,pool,shop,Used.IsChecked == true,Refresh.SelectedIndex,
             Pressure.IsChecked == true,Reward.IsChecked == true,!replay && Level.Text.Length == 0 && hud?.UpgradeMaxed == true,
-            Hundred.IsChecked == true,Discount.SelectedIndex,FocusBox.SelectedIndex > 0 ? FocusBox.SelectedItem as string : null);
+            Hundred.IsChecked == true,Discount.SelectedIndex,FocusBox.SelectedIndex > 0 ? FocusBox.SelectedItem as string : null,live);
         var a = _coach.Evaluate(fit.Route,t);
         bool manual = new[]{Round,Level,Money,Cost,Cards,Hand}.Any(x=>x.Text.Length>0);
         string stage = round switch { 0=>"待识别", 14=>"首领战",15=>"隐藏战",_=>$"第 {round} 回合" };
         Hud.Text = $"{stage}   ·   {(level == 0 ? "?" : level)} 本   ·   {money?.ToString() ?? "?"} 金" + (manual ? "   ·   手动" : "");
         Direction.Text = a.Direction;
-        Goals.Text = $"持有  {a.Progress}";
+        Goals.Text = a.Progress;
         Shelf.Text = shop.Length == 0 ? "商店  —" : $"商店  {string.Join("、",shop.Select(x=>x.Name))}";
         Buy.Text = a.Buy;
         LevelAdvice.Text = a.Upgrade;
         Sell.Text = a.Sell;
         Cast.Text = a.Skill;
         Targets.Text = a.Targets;
+        More.Visibility=fit.Route==Route.Quintus ? Visibility.Collapsed : Visibility.Visible;
+        Position.Text=a.Placement;
+        PosTitle.Visibility=a.Placement.Length>0 ? Visibility.Visible : Visibility.Collapsed;
+        Compare.Text=a.Comparison;
         Warnings.Text = string.Join(" · ",warnings.Distinct());
     }
 }

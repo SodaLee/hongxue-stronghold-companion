@@ -609,7 +609,7 @@ public partial class App : Application
         var deploy = sidePanel.TrackingView.DeployPage;
         var coach = sidePanel.TrackingView.CoachPage;
         coach.OpeningChanged += text => sidePanel.RunBanView.CoachLink.Content = text;
-        coach.Connect(operators, banVm, trackingVm, deployState);
+        coach.Connect(operators, banVm, trackingVm, deployState, jobChangeEquipmentToCovenant);
         sidePanel.RunBanView.CoachLink.Click += (_, _) =>
         {
             sidePanel.MainTabs.SelectedItem = sidePanel.MainTabs.Items.OfType<System.Windows.Controls.TabItem>()
@@ -665,6 +665,7 @@ public partial class App : Application
                 sidePanel.ApplyCustomOpening(reading);
         });
         deploy.ConnectLiveField(_ocrScanner);
+        _ocrScanner.LiveFieldChanged += () => Dispatcher.InvokeAsync(() => coach.SetBoard(_ocrScanner.LiveRoster));
         _ocrScanner.PurchasesDetected += (names, captureRevision, runRevision) => Dispatcher.Invoke(() =>
         {
             if (captureRevision != captureService.Connection.CaptureRevision || runRevision != _ocrScanner.RunRevision) return;

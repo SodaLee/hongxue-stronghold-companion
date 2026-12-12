@@ -62,6 +62,30 @@
       <CheckBox x:Name="Pressure" Content="场面承压" Click="Changed" Margin="0,3,9,3" Foreground="{DynamicResource TextPrimaryBrush}"/>
       <CheckBox x:Name="Reward" Content="晋升三选一" Click="Changed" Margin="0,3,0,3" Foreground="{DynamicResource TextPrimaryBrush}"/>
      </WrapPanel>
+     <StackPanel x:Name="More">
+      <TextBlock Text="站位与朝向" x:Name="PosTitle" Style="{StaticResource Label}" Margin="0,7,0,0"/>
+      <TextBlock x:Name="Position" Style="{StaticResource Body}"/>
+      <TextBlock x:Name="Compare" Style="{StaticResource Body}" Margin="0,3,0,3"/>
+      <Expander Header="层数、触发次数与转职" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12">
+       <StackPanel>
+        <UniformGrid Columns="3">
+       <StackPanel Margin="0,2,4,0"><TextBlock Text="投资层" Style="{StaticResource Caption}"/><TextBox x:Name="Inv" MaxLength="4" TextChanged="Changed"/></StackPanel>
+       <StackPanel Margin="0,2,4,0"><TextBlock Text="远见层" Style="{StaticResource Caption}"/><TextBox x:Name="Vision" MaxLength="4" TextChanged="Changed"/></StackPanel>
+       <StackPanel Margin="0,2,4,0"><TextBlock Text="迅捷层" Style="{StaticResource Caption}"/><TextBox x:Name="Speed" MaxLength="4" TextChanged="Changed"/></StackPanel>
+       <StackPanel Margin="0,2,4,0"><TextBlock Text="本轮获得" Style="{StaticResource Caption}"/><TextBox x:Name="Recruits" MaxLength="4" TextChanged="Changed"/></StackPanel>
+       <StackPanel Margin="0,2,4,0"><TextBlock Text="免费余次" Style="{StaticResource Caption}"/><TextBox x:Name="Free" MaxLength="4" TextChanged="Changed"/></StackPanel>
+       <StackPanel Margin="0,2,4,0"><TextBlock Text="本轮总刷" Style="{StaticResource Caption}"/><TextBox x:Name="Rolls" MaxLength="4" TextChanged="Changed"/></StackPanel>
+       <StackPanel Margin="0,2,4,0"><TextBlock Text="空弦开技" Style="{StaticResource Caption}"/><TextBox x:Name="Archetto" MaxLength="4" TextChanged="Changed"/></StackPanel>
+       <StackPanel Margin="0,2,4,0"><TextBlock Text="佩佩触发" Style="{StaticResource Caption}"/><TextBox x:Name="Pepe" MaxLength="4" TextChanged="Changed"/></StackPanel>
+       <StackPanel Margin="0,2,4,0"><TextBlock Text="精锐华法琳" Style="{StaticResource Caption}"/><TextBox x:Name="Warfarin" MaxLength="4" TextChanged="Changed"/></StackPanel>
+        </UniformGrid>
+        <TextBlock Style="{StaticResource Caption}" Text="填预计开技和周围八格沉睡／眩晕次数，留空按上限。精锐华法琳填上场的精锐华法琳数。获得数含奖励。"/>
+        <TextBlock Style="{StaticResource Caption}" Text="已转职 · 例如 忍冬=谢拉格 空弦=灵巧"/>
+        <TextBox x:Name="Transfers" MaxLength="150" TextWrapping="Wrap" TextChanged="Changed"/>
+        <TextBlock Style="{StaticResource Caption}" Text="本轮有效。具体层数优先于下方档位。"/>
+       </StackPanel>
+      </Expander>
+     </StackPanel>
      <TextBlock Text="出售" Style="{StaticResource Label}" Margin="0,6,0,0"/>
      <TextBlock x:Name="Sell" Style="{StaticResource Body}"/>
     </StackPanel>
@@ -74,7 +98,7 @@
       <ComboBox x:Name="Discount" SelectionChanged="Changed" Margin="0,1,8,3" FontSize="11"/>
       <CheckBox x:Name="Hundred" Content="投资人已百层" Click="Changed" Margin="0,4,0,3" Foreground="{DynamicResource TextPrimaryBrush}"/>
      </WrapPanel>
-     <TextBlock Style="{StaticResource Caption}" Text="人数按持有池去重，需核对实际上场与转职。价格按阶位估算，以商店为准。请在「干员状态」核对数量与精锐。"/>
+     <TextBlock Style="{StaticResource Caption}" Text="棋盘与持有均按不同名计人数。建议朝向需手动核对。价格按阶位估算，以商店为准。请在「干员状态」核对数量与精锐。"/>
     </StackPanel>
    </Border>
    <Border Style="{StaticResource CoachCard}">
@@ -97,7 +121,7 @@
      <TextBlock x:Name="Warnings" Style="{StaticResource Caption}" Margin="0,5,0,0"/>
     </StackPanel>
    </Border>
-   <TextBlock Text="规程 · 序列 I   /   1.0.1    ·    运营建议试用版" Style="{StaticResource Caption}"/>
+   <TextBlock Text="规程 · 序列 I   /   1.0.1    ·    运营建议 0.2" Style="{StaticResource Caption}"/>
   </StackPanel>
  </ScrollViewer>
 </UserControl>

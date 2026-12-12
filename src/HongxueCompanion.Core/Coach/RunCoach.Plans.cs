@@ -12,14 +12,8 @@ public sealed partial class RunCoach
     {
         int r = t.Round;
         int curve = r switch { 1 => 1, <= 3 => 2, <= 5 => 3, <= 8 => 4, <= 11 => 5, _ => 6 };
-        string tip = Tips[(int)route][r-1];
+        string tip = route==Route.Quintus ? Tips[r-1] : "";
         int Count(string b) => owned.Count(n => Has(n,b));
-        // Role substitutions for round notes. Named actions below always come from eligible cards.
-        foreach (var (name,role) in new (string,string)[] {
-            ("铃兰","可用的本家辅助"),("忍冬","三阶本家"),("可露希尔","可用的投资人"),
-            ("凛御银灰","可用的五阶辅助"),("风絮","可用的聚合位"),("复奏","低阶本家") })
-            if (tip.Contains(name) && !Ok(name))
-                tip = $"缺少{name}，优先用{role}补人数。按下方留牌顺序调整。";
         bool invest = !_ban.IsCovenantBanned("投资人") && Supply("投资人") >= 3;
         string[] investors = invest ? ["锡人","山","可露希尔","老鲤","凛御银灰"] : [];
         Plan p;
@@ -64,9 +58,6 @@ public sealed partial class RunCoach
             string[] order = r <= (low ? 6 : 3) ? [..early,..mid,..economy,..late] :
                 r <= 9 ? [..mid,..early.Take(3),..economy,..late] :
                 [..late,..mid,..economy,"复奏","奥斯塔","拉普兰德"];
-            if (r >= 8 && Count("叙拉古") < 6)
-                tip = $"离六叙还缺 {6-Count("叙拉古")} 种，优先补不同名字。" + tip;
-            if (!invest && r is >= 7 and <= 12 && tip.Contains("投资")) tip = "投资人受限，走六叙配迅捷、精准。先保本家人数。";
             p = new(tip,level,[("叙拉古",r < 6 && Count("叙拉古")<3 ? 3 : 6),
                 ("迅捷",2),..(chase ? new[]{("投资人",3)} : [])],order,
                 low ? ["复奏","奥斯塔","忍冬","伺夜","安洁莉娜","荒芜拉普兰德"] :
@@ -78,9 +69,6 @@ public sealed partial class RunCoach
             string[] early = ["渡桥","承曦格雷伊","陨星","卡达","云迹","摆渡人","折光"];
             string[] mid = ["空弦","华法琳","寒檀","历阵锐枪芬","霍尔海雅","W","青枳"];
             string[] late = ["凛御银灰","阿米娅","Mon3tr","蕾缪安","逻各斯","妮芙"];
-            if (r >= 6 && r < 14 && (!owned.Contains("华法琳") || !owned.Contains("空弦")))
-                tip = "缺" + string.Join("、",new[]{"空弦","华法琳"}.Where(n=>!owned.Contains(n)))
-                    + "，保留两远见，先在四本补齐组合。";
             int level = r is >= 9 and <= 10 && !owned.Contains("华法琳") ? 4 : curve;
             p = new(tip,level,[("远见",2),("精准",2),("迅捷",2)],
                 r <= 3 ? [..early,..mid,..late] : r <= 8 ? [..mid,..late,..early] :
@@ -93,8 +81,6 @@ public sealed partial class RunCoach
             string[] mid = ["诗怀雅","风絮","山","仇白","余","华法琳"];
             string[] late = ["可露希尔","黍","老鲤","夕","烛煌","凛御银灰"];
             bool active = Count("投资人") >= 3;
-            if (!active && r is >= 11 and < 14)
-                tip = "三投资人来得晚，停止追百层，围绕三炎补输出与生存。";
             string[] order = r < 4 ? [..early,..mid,..late] : r < 9 ?
                 [..mid,..investors,..early.Take(2),..late] :
                 ["夕","烛煌","黍","风絮","诗怀雅","仇白","余",..late,"截云","拜松"];
@@ -133,33 +119,6 @@ public sealed partial class RunCoach
             return target == null ? ("暂无安全变形位。保留核心、对子和精锐，补闲牌再变。",null) :
                 ($"确认{target}可替换后使用，{_ops[target].Tier}→{_ops[target].Tier+1} 阶随机。变形后更新持有池。",target);
         }
-        if (route == Route.DurNar)
-        {
-            if (r >= 14) return ("最终攻势停止战斗叠层，优先调整输出站位。",null);
-            bool combo = owned.Contains("华法琳") && owned.Contains("空弦")
-                && owned.Count(n=>Has(n,"远见")) >= 2;
-            if (combo) return ($"让华法琳朝向相邻空弦，给空弦加上限 {r}。用高频技能触发，确认两远见生效。","空弦");
-            string? stack = new[]{"霍尔海雅","伺夜","云迹","陨星","地灵","砾","冻河","鸿雪"}
-                .FirstOrDefault(n => owned.Contains(n) && _ops[n].CoreCovenants.Concat(_ops[n].AdditionalCovenants)
-                    .Any(b=>owned.Count(x=>Has(x,b))>=(_ops[n].CoreCovenants.Contains(b)?3:2)));
-            return stack == null ? ("等可在战斗中叠满上限的干员，休整期叠层无法受益。",null) :
-                ($"若{stack}已上场且能触顶，给其叠层上限 +{r}，核对已激活盟约。",stack);
-        }
-        bool active = owned.Count(n=>Has(n,"投资人")) >= 3;
-        bool cash = t.Money is < 3 && r < 14;
-        string[] targets = route == Route.Siracusa ?
-            ["忍冬","奥斯塔","拉普兰德","锡人","承曦格雷伊","灰喉"] :
-            [..(cash ? new[]{"诗怀雅"} : []),"黍","仇白","截云","拜松","诗怀雅","锡人","承曦格雷伊"];
-        var pick = targets.FirstOrDefault(n=> owned.Contains(n) &&
-            (r < 14 || n is not ("锡人" or "奥斯塔" or "诗怀雅")) &&
-            (t.Pool.IsElite(n) ? _ops[n].Elite : _ops[n].Normal).Traits.Any(x=>x.TraitDescription.Contains("<获得时>")));
-        if (pick == null) return ("先获得具备「获得时」特质的干员，再拖动御守之力。",null);
-        var variant = t.Pool.IsElite(pick) ? _ops[pick].Elite : _ops[pick].Normal;
-        string effect = variant.Traits.First(x=>x.TraitDescription.Contains("<获得时>")).TraitDescription
-            .Replace("<获得时>","").Split(['；','\n'])[0];
-        string multiplier = active ? (t.Investment100 ? "三投资人百层，按三次结算。" : "三投资人按两次结算，百层后改三次。") : "";
-        if (pick == "诗怀雅") multiplier += "使用盟约之币后再算余额。";
-        string facing = owned.Contains("铃兰") && r < 14 ? $"让铃兰身前一格对准{pick}，下轮另触发。" : "";
-        return ($"御守之力给{pick}。单次{effect}。{multiplier}{facing}", pick);
+        throw new ArgumentOutOfRangeException(nameof(route));
     }
 }

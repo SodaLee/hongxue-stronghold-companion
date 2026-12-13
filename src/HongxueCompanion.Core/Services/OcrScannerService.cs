@@ -730,10 +730,14 @@ public partial class OcrScannerService : IDisposable
             diagnosticItems = rawItems.Select(item => new { item.Name, item.Price,
                 Region = new { item.OcrRegion.X, item.OcrRegion.Y, item.OcrRegion.Width, item.OcrRegion.Height } }).ToArray();
             diagnosticStatus = _shopReader.IsShopOpen ? "商店读取完成；请对照画面检查漏识别或错字" : "未检测到展开的商店";
+            IReadOnlyList<ShopItem>? visibleOffers=null;
             if (!catchingUp && runRevision==RunRevision)
             {
                 bool fallback=rawItems.Count==0 && _shopReader.PossibleReward.Count==3;
-                CoachShelf?.Invoke(fallback?_shopReader.PossibleReward:await PricedShelf(shopFrame,rawItems,frameTick),
+                // Sample prices once per shelf, for planning as well as reconciliation.
+                visibleOffers=shopOpenThisScan && !_shopReader.FreePrices
+                    ? _shopReader.BoardOffers(pixels,rawItems,Badge) : rawItems;
+                CoachShelf?.Invoke(fallback?_shopReader.PossibleReward:await PricedShelf(shopFrame,visibleOffers,frameTick),
                     _shopReader.FreePrices,fallback,captureRevision,runRevision);
                 PublishShopItems(rawItems);
             }
@@ -961,7 +965,7 @@ public partial class OcrScannerService : IDisposable
             else if (!shopOccluded && !shopOpenThisScan)
                 lock (_runLock) _liveState?.HideShop(frameTick);
             if (fieldReadForStatus && !shopOccluded && !observedEnemyFrame)
-                CoachBoard?.Invoke(LiveRoster,coachWallet,shopOpenThisScan ? _shopReader.BoardOffers(pixels,rawItems,Badge) : [],captureRevision,runRevision);
+                CoachBoard?.Invoke(LiveRoster,coachWallet,shopOpenThisScan && !_shopReader.FreePrices ? visibleOffers?.ToArray()??_shopReader.BoardOffers(pixels,rawItems,Badge) : [],captureRevision,runRevision);
             if (!shopOccluded && !observedEnemyFrame && LayerReader is { } reader && frameTick-_lastLayers>=1000 &&
                 (economy ?? CurrentEconomy) is { Round:int layerRound } && Pixels() is { } scene &&
                 Interlocked.Exchange(ref _layersBusy,1)==0)

@@ -60,6 +60,7 @@ public sealed class CoachPurchases
             before.Capture!=f.CaptureRevision || before.Revision!=f.BoardRevision ||
             time-before.At>TimeSpan.FromSeconds(3))
         {waiting=null;return null;}
+        var carry=waiting;
         if(waiting is {} proof)
         {
             if(time-proof.Seen<=TimeSpan.FromSeconds(2) && before.Wallet==wallet &&
@@ -90,7 +91,17 @@ public sealed class CoachPurchases
             before.Wallet-wallet<lost.Sum(o=>Math.Max(1,o.Price)) ||
             lost.All(o=>o.Price>0) && before.Wallet-wallet!=lost.Sum(o=>o.Price) ||
             !lost.Select(o=>o.Name).Order().SequenceEqual(added.Select(u=>u.Name!).Order())) return null;
-        waiting=(added.ToDictionary(u=>u.Id,u=>u.Name!),before.At,time);
+        var batch=added.ToDictionary(u=>u.Id,u=>u.Name!);
+        var first=before.At;
+        // A second purchase can arrive during confirmation of the first.
+        // Extend the receipt only if the earlier units still occupy their slots.
+        if(carry is {} priorBatch && time-priorBatch.Offer<=TimeSpan.FromSeconds(3)
+            && priorBatch.Added.All(p=>roster.Units.Any(u=>u.Id==p.Key && u.Name==p.Value && !u.Manual)))
+        {
+            foreach(var p in priorBatch.Added) batch.TryAdd(p.Key,p.Value);
+            first=priorBatch.Offer;
+        }
+        waiting=(batch,first,time);
         return null;
     }
 }

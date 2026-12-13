@@ -108,7 +108,8 @@ Turn Sample(int round,int level,string hand="",string shelf="",int? money=9,int?
         .Select(n=>new ShopItem{Name=n}).ToArray());
 }
 Fit Rank(Route id) => coach.Rank().Single(f=>f.Route==id);
-Check(coach.Rank().Length==5 && coach.Rank().All(x=>x.Viable),"all available");
+ReversalCases.Run(coach,bans,Check);
+Check(coach.Rank().Length==7 && coach.Rank().All(x=>x.Viable),"all available");
 Check(Rank(Quintus).Reason.Contains("13 条"),"growth branches");
 Check(!valid.Contains("乌有")&&!valid.Contains("矩")&&valid.Contains("诗怀雅")&&valid.Contains("截云"),"rotation");
 string rules = File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"strategies.json"));
@@ -506,6 +507,12 @@ for(int r=1;r<=15;r++)
     witness.WitnessBatch(At(400,one,otherUnit),[kept],2);
     Check(witness.WitnessBatch(At(800,one,otherUnit),[kept],2)?.Names.Length==2 &&
         witness.Credit(4,["截云","铃兰"],false).Length==0,"batch purchase no late duplicates");
+    witness.Reset();
+    witness.WitnessBatch(At(1),[named,kept,otherCard],8);
+    witness.WitnessBatch(At(200,one),[kept,otherCard],5);
+    witness.WitnessBatch(At(280,one,otherUnit),[kept],2);
+    Check(witness.WitnessBatch(At(480,one,otherUnit),[kept],2)?.Names.Length==2 &&
+        witness.Total==2,"a second transaction within 80ms preserves both purchases");
     var solo=At(100,one);
     ownership.Observe(new(solo.Observations[0],solo.Units));
     Check(ownership.CoachPurchase("截云",origin,4,Guid.Empty).Changed && bag.CountOf("截云")==1,"field before debit");
@@ -717,4 +724,4 @@ foreach(string directory in args.Skip(1))
         Console.WriteLine($"{Path.GetFileName(path)} {string.Join(", ",layers.Select(p=>p.Key+p.Value))}");
     }
 }
-Console.WriteLine($"PASS: {total} assertions, 75 route/round pairs, {turns} mixed states.");
+Console.WriteLine($"PASS: {total} assertions, {Enum.GetValues<Route>().Length*15} route/round pairs, {turns} mixed states.");

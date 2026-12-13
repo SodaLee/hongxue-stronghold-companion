@@ -34,6 +34,8 @@ public sealed partial class RunCoach
             Route.Quintus => OpenBranches().Where(b=>b.Bond is not ("炎" or "叙拉古") &&
                 b.Carries.Any(hand.Contains) && Count(b.Bond)>=3)
                 .Select(b=>Count(b.Bond)+Points(b.Carries)).DefaultIfEmpty().Max(),
+            Route.Dusk or Route.Muelsyse => !hand.Contains("云迹") || Count("奇迹")<2 ? 0 :
+                4+Points("云迹","星源","阿米娅")+Math.Min(3,turn.Pool.CountOf("云迹"))+(r==previous?1:0),
             Route.DurNar => Points("空弦","华法琳")+(hand.Contains("空弦") && hand.Contains("华法琳")?6:0)+Math.Min(2,Count("远见")),
             Route.Suzuran => yan+Points("截云","诗怀雅","黍","仇白","风絮","夕","拜松")+(yan>=2?Math.Min(2,Count("投资人")):0),
             Route.Siracusa => sir+Points("忍冬","铃兰")+(sir>=2?Math.Min(2,Count("投资人")):0),

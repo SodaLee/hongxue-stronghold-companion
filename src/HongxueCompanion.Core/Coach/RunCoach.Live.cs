@@ -13,6 +13,13 @@ public sealed record LiveInputs(int? Investment = null, int? Vision = null, int?
 {
     public IReadOnlyDictionary<string,int>? HudTiers {get;init;}
     public IReadOnlyDictionary<string,int>? ActiveCopies {get;init;}
+    public IReadOnlyDictionary<string,bool>? Activation {get;init;}
+    public int? CloudElitesOnField { get; init; }
+    public int CloudCasts { get; init; } = 2;
+    public int LetterBonus {get;init;}
+    public bool VisionCapped {get;init;}
+    public bool CloudLetter {get;init;}
+    public int? Vacancies {get;init;}
     public int ConfirmedHires {get;init;}
 }
 
@@ -62,6 +69,12 @@ public sealed partial class RunCoach
             int count=(b is "远见" or "投资人" or "奇迹" ? hand : field).Count(n=>Has(n,b));
             // A visible tier establishes a lower bound. Never invent a specific operator.
             int tier=x.HudTiers?.GetValueOrDefault(b)??0;
+            if(x.Activation?.TryGetValue(b,out bool activated)==true)
+            {
+                int threshold=b=="投资人" || c._ops.Values.Any(o=>o.CoreCovenants.Contains(b)) ? 3 :
+                    b is "独行" or "调和" ? 1 : 2;
+                return activated?Math.Max(count,threshold):Math.Min(count,threshold-1);
+            }
             if (tier==0) return count;
             int minimum=b=="投资人" || c._ops.Values.Any(o=>o.CoreCovenants.Contains(b)) ? 3 :
                 b is "独行" or "调和" ? 1 : 2;

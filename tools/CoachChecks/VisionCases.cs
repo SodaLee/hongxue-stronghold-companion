@@ -61,6 +61,16 @@ internal static class VisionCases
         foreach(var dir in args.Skip(1))
         {
             BmpPixels Frame(string file)=>BmpPixels.TryRead(File.ReadAllBytes(Path.Combine(dir,file+".bmp")))!;
+            foreach(var id in new[]{"ark","hud"})
+            {
+                var file=Path.Combine(dir,id+".json");
+                if(!File.Exists(file)) continue;
+                var f=CoachFeed.Parse(file)!;
+                var live=new CoachFeed();
+                check(live.Accept(f,id=="ark"?"ArkACT":"HUD",2,4,f.At,["云迹","星源"],[]),"adapter "+id);
+                check(id=="ark"?f.Seq==20 && f.Shop?[0].Price==3 && f.Units?.Length==2:
+                    f.Bonds?[0].Total==239 && f.Units?[0].Letter==2 && f.Units[1].On==false,"typed data "+id);
+            }
             if(File.Exists(Path.Combine(dir,"free_with_button.bmp")))
             {
                 var p=Frame("free_with_button");

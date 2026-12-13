@@ -5,7 +5,7 @@ using HongxueCompanion.Core.ViewModels;
 
 namespace HongxueCompanion.Core.Coach;
 
-public enum Route { Quintus, Chiave, Siracusa, DurNar, Suzuran }
+public enum Route { Quintus, Chiave, Siracusa, DurNar, Suzuran, Dusk, Muelsyse }
 public sealed record Fit(Route Route, string Name, string Strategy, int Score, string Reason)
 {
     public bool Viable => Score > 0;
@@ -99,6 +99,13 @@ public sealed partial class RunCoach
         Add(Route.Suzuran, "铃兰", "大炎投资人", yan && invest && Ok("诗怀雅"),
             !yan ? "炎被禁或不足三人" : !invest ? "无法凑齐三投资人" : "缺诗怀雅，产币循环受阻",
             $"可选 {inv} 名投资人，诗怀雅产币", 85, "锡人","山","可露希尔","风絮","夕");
+        bool miracle=Ok("云迹") && !_ban.IsCovenantBanned("奇迹") && Supply("奇迹")>=2;
+        string why=!Ok("云迹")?"云迹不可用":"奇迹被禁或缺第二种奇迹";
+        int support=(invest?4:0)+(vision?3:0)+(Supply("奇迹",2)>=2?4:0);
+        Add(Route.Dusk,"云迹倒转 · 夕","幻画为真",miracle,why,"二本追精锐云迹，带推荐信再复制",
+            77+support,"星源","卡达","阿米娅","安洁莉娜");
+        Add(Route.Muelsyse,"云迹倒转 · 缪缪","至纯凝结",miracle,why,"云迹直接晋升，提早启动奇迹",
+            74+support,"星源","卡达","阿米娅");
         return routes.OrderByDescending(x => x.Score).ToArray();
     }
 
@@ -117,6 +124,7 @@ public sealed partial class RunCoach
         bool Passed(string n)=>!t.Reward && (actions?.Passed.Contains(n)==true || actions?.Sold.Contains(n)==true);
         offers.RemoveAll(item=>Passed(item.Name));
         var battle=new Situation(this,route,t,owned,offers);
+        if(route is Route.Dusk or Route.Muelsyse) return battle.Reversal(offers);
         var live = route == Route.Quintus ? null : battle;
         owned.UnionWith(battle.Owned);
         var plan = Build(route, t, owned, offers);

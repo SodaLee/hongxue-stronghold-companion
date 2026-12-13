@@ -27,7 +27,7 @@ public partial class CoachView
         }
     }
 
-    private void RenderInventory(DeployPoolState pool,ShopItem[] shop,bool preview)
+    private void RenderInventory(DeployPoolState pool,ShopItem[] shop,bool preview,FeedUnit[]? external=null)
     {
         var list=pieces;
         if(preview) {list=new();list.Update(pool,null);}
@@ -36,8 +36,14 @@ public partial class CoachView
                 (p.Active==true?"场":p.Active==false?"备":"?")+(p.Manual!=null?"*":""),
                 $"#{p.Id}  {p.Name} · "+(p.Slot?.ToString()??"待定位")+" · 点击姓名选中",
                 !p.GradeBound && pool.EliteCount(p.Name)>0 && pool.Ordinary(p.Name)>0)).ToArray();
+        if(external!=null)
+        {
+            held=external.Select((u,i)=>new MemberButton(u.Name,i,u.Elite==true,
+                u.On==true?"场":u.On==false?"备":"?","外部快照",u.Elite==null)).ToArray();
+            preview=true;
+        }
         if(Held.ItemsSource is not MemberButton[] old || !held.SequenceEqual(old)) Held.ItemsSource=held;
-        HeldLabel.Text=(preview?"推演持有":"持有")+(held.Length==0?" · 暂无记录":"  "+held.Length+" 张");
+        HeldLabel.Text=(external!=null?"桥接持有":preview?"推演持有":"持有")+(held.Length==0?" · 暂无记录":"  "+held.Length+" 张");
         Held.IsEnabled=Matches.IsEnabled=!preview;
         ClearHeld.Visibility=!preview && held.Length>0?Visibility.Visible:Visibility.Collapsed;
         UndoEdit.Visibility=!preview && edits.HasUndo?Visibility.Visible:Visibility.Collapsed;

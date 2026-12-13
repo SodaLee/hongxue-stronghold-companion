@@ -1,4 +1,4 @@
-// QuinCoach · 0.7 · 2026-12-13
+// QuinCoach · 0.9 · 2026-12-13
 using System.Windows;
 using System.Windows.Controls;
 using HongxueCompanion.Core.Coach;
@@ -244,6 +244,7 @@ public partial class CoachView : UserControl
     public CoachView()
     {
         InitializeComponent();
+        InitFeeds();
         Reward.ItemsSource=new[]{"自动判断三选一","强制普通商店","强制晋升三选一"};
         Reward.SelectedIndex=0;
         Refresh.ItemsSource = new[]{"自动计刷"}.Concat(Enumerable.Range(0,5).Select(i=>$"手动已刷 {i} 次")).ToArray();
@@ -268,7 +269,7 @@ public partial class CoachView : UserControl
         AllMembers.SelectedIndex=0;
         _coach = new(ops,ban,equipment);
         Mode.ItemsSource = new[] { "自动 · 跟随实战", "昆图斯 · 不稳定要素", "二本叙拉古 · 贾维",
-            "铃兰叙拉古 · 御守之力", "坚雷 · 远见", "铃兰 · 大炎投资人", "铃兰 · 自动分流" };
+            "铃兰叙拉古 · 御守之力", "坚雷 · 远见", "铃兰 · 大炎投资人", "云迹倒转 · 夕（幻画为真）", "云迹倒转 · 缪缪（至纯凝结）", "铃兰 · 自动分流" };
         Mode.SelectedIndex = 0;
         ban.BansChanged += UpdateRanks;
         tracking.PropertyChanged += (_,e) =>
@@ -306,7 +307,7 @@ public partial class CoachView : UserControl
                 var pick = advisor.GroupPick(result, side);
                 string label = side == SoloSide.Left ? "左组" : "右组";
                 return (side == result.SelectedGroup ? "已选" : "可选") + label + "  " +
-                    (pick.Viable ? pick.Label : "五条路线均受限");
+                    (pick.Viable ? pick.Label : "可选路线均受限");
             }
             var grey = string.Join("、", result.AdditionalCovenants.Where(c => c.IsBanned).Select(c => c.Name));
             SoloSummary.Text = Line(SoloSide.Left) + "\n" + Line(SoloSide.Right) + "\n小盟约 " +
@@ -320,6 +321,9 @@ public partial class CoachView : UserControl
     {
         _recorded = false;
         SoloSummary.Text = "";
+        ResetFeeds();
+        Once.IsChecked=HasLetter.IsChecked=VisionCap.IsChecked=false;
+        Letters.Text=CloudSkills.Text=Spaces.Text="";
         pieces.Reset(); recentCards.Clear();
         edits.NewRun();
         history.Clear(); loaded=null; cursor=-1; ShowStep();
@@ -341,6 +345,7 @@ public partial class CoachView : UserControl
     private void ResetTurn()
     {
         _busy = true;
+        Spaces.Text=CloudSkills.Text="";
         edits.NewRound();rolls.Reset();pieces.ResetLocations();pulseSource="";
         _actions=Decisions.Empty();
         _trial=Decisions.Empty();
@@ -398,7 +403,7 @@ public partial class CoachView : UserControl
         var first = _ranked.First();
         bool known = _recorded || _ban.BannedNames.Count + _ban.BannedCovenants.Count > 0;
         string head = known ? (_recorded ? "推荐" : "按手动禁用") : "未录入 · 预览";
-        Opening.Text = first.Viable ? $"{head}  {first.Label}\n{first.Reason}" : "五条路线均受限，请核对禁用。";
+        Opening.Text = first.Viable ? $"{head}  {first.Label}\n{first.Reason}" : "可选路线均受限，请核对禁用。";
         OpeningChanged?.Invoke(known ? first.Viable ? $"推荐 {first.Label}  ›" : "路线受限 · 查看原因  ›" : "录入后查看策略推荐  ›");
         Ranking.Text = string.Join("\n",_ranked.Select((x,i)=> $"{(x.Viable ? (i+1).ToString() : "×")}  {x.Label}\n    {x.Reason}"));
         _busy = false;
@@ -433,13 +438,31 @@ public partial class CoachView : UserControl
             return null;
         }
         var hud = _tracking.Economy;
-        int round = Read(Round,hud?.Round,1,15,"回合") ?? 0;
+        bool local=Round.Text.Length==0 && Hand.Text.Length==0 && Cards.Text.Length==0 && hud?.IsPreparation!=false;
+        long nowMs=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        bool Current(FeedFrame? f)=>local && f!=null && CoachFeed.Fresh(f,nowMs) && (hud?.Round==null || f.Round==hud.Round);
+        var externalHud=Current(hudFrame)?hudFrame:null;
+        var externalArk=Current(arkFrame) && (externalHud==null || arkFrame?.Round==externalHud.Round)?arkFrame:null;
+        var externalUnits=externalHud?.Units??externalArk?.Units;
+        var externalCounts=FieldCounts(externalUnits);
+        var externalLayers=externalHud?.Bonds?.ToDictionary(b=>b.Name,b=>b.Total);
+        int round = Read(Round,hud?.Round??externalHud?.Round??externalArk?.Round,1,15,"回合") ?? 0;
         bool replay = Round.Text.Length > 0 && hud?.Round != round;
-        int level = Read(Level,replay || (_tracking.IsTerminalLevelRestored && _tracking.ManualTerminalLevel == null)
-            ? null : _tracking.TerminalLevel,1,6,"本数") ?? 0;
+        int level = Read(Level,externalHud?.Level??(replay || (_tracking.IsTerminalLevelRestored && _tracking.ManualTerminalLevel == null)
+            ? null : _tracking.TerminalLevel),1,6,"本数") ?? 0;
         int? money = Read(Money,replay ? null : hud?.Money,0,999,"资金");
         int? cost = Read(Cost,replay || Level.Text.Length > 0 && level != _tracking.TerminalLevel ? null : hud?.UpgradeCost,0,999,"升级价");
-        var pool = _pool;
+        var pool=externalUnits!=null?CoachFeed.Pool(externalUnits,_pool):_pool;
+        if(feedClock.IsEnabled)
+        {
+            var sources=new List<string>();
+            if(externalHud?.Band is "band_copy" or "band_upgrade") sources.Add(externalHud.Band=="band_copy"?"夕":"缪尔赛思");
+            if(externalHud!=null) sources.Add("HUD "+(externalHud.Units!=null?"阵容 ":"")+(externalLayers?.Count>0?"层数":""));
+            if(externalArk!=null) sources.Add("ArkACT "+(externalArk.Shop!=null?"货架 ":"")+(arkReader.Refreshes is int rollsSeen?$"接入后换店 {rollsSeen} 次":"")+(arkReader.Gap?" · 有缺帧":""));
+            string delta=externalHud!=null?hudReader.Change:externalArk!=null?arkReader.Change:"";
+            BridgeText.Text=sources.Count==0?"未取得有效快照，按画面或手动推演":string.Join(" · ",sources)+(delta.Length>0?" · "+delta:"");
+        }
+        AdoptButton.Visibility=externalUnits is {Length:>0} && (externalHud?.Units!=null?externalHud:externalArk)?.Partial==false?Visibility.Visible:Visibility.Collapsed;
         if (!string.IsNullOrWhiteSpace(Hand.Text))
         {
             pool = new();
@@ -476,7 +499,12 @@ public partial class CoachView : UserControl
         bool reward=Reward.SelectedIndex==2 || Reward.SelectedIndex==0 && (!realShelf || _onlyOperators) && shop.Length==3 && _tracker.Reward(level,shop,
             realShelf && Environment.TickCount64<_promotedUntil,realShelf && _free);
         if (_fallback && realShelf && !reward) shop=[];
-        int? Auto(string n)=>replay || simulate ? null : _tracker.Value(n);
+        if(!reward && externalArk?.Shop is {} direct)
+        {
+            var extra=shop.Where(o=>_gear.Contains(o.Name) && !direct.Any(f=>f.Name==o.Name));
+            shop=direct.OrderBy(f=>f.Slot).Select(f=>new ShopItem{Name=f.Name,Price=f.Price}).Concat(extra).ToArray();
+        }
+        int? Auto(string n)=>replay || simulate ? null : externalLayers?.TryGetValue(n,out int k)==true?k:_tracker.Value(n);
         bool preview=replay || simulate || !realShelf;
         if (_preview!=preview)
         {
@@ -485,6 +513,7 @@ public partial class CoachView : UserControl
             _alternatives.Clear();
         }
         var stacks=replay || simulate ? new Dictionary<string,int>() : _tracker.Levels();
+        if(externalLayers!=null) foreach(var (n,value) in externalLayers) stacks[n]=value;
         foreach(var term in Parse(SmallStacks.Text))
         {
             var parts=term.Replace('＝','=').Split('=');
@@ -500,25 +529,39 @@ public partial class CoachView : UserControl
             else warnings.Add("搭配未采用 "+raw);
         }
         var decisions=preview?_trial:_actions;
+        var positionMap=externalCounts?.Where(p=>p.Value>0 || externalUnits!.Any(u=>u.Name==p.Key && u.On==false))
+            .ToDictionary(p=>p.Key,p=>p.Value>0);
+        int? seenRolls=externalArk?.Seq!=null && arkReader.Refreshes.HasValue?Math.Max(rolls.Count,arkReader.Refreshes.Value):null;
+        int chosenRolls=Refresh.SelectedIndex>0?RollGuess:seenRolls??RollGuess;
         var live=new LiveInputs(Read(Inv,Hundred.IsChecked==true?null:Auto("投资人"),0,9999,"投资人"),
             Read(Vision,Discount.SelectedIndex>0?null:Auto("远见"),0,9999,"远见"),
             Read(Speed,stacks.TryGetValue("迅捷",out int swift)?swift:null,0,9999,"迅捷"),Read(Recruits,null,0,999,"获得数"),Read(Free,preview?null:rolls.Free,0,99,"免费刷新")??0,
-            Read(Archetto,null,0,999,"开技"),Read(Pepe,null,0,999,"触发"),elites??(preview?null:FieldStars("华法琳")),jobs,
-            simulate || replay ? null : _board,Read(Rolls,preview?null:RollGuess,0,999,"总刷新数"),stacks,decisions,pairs,simulate || replay ? null : _locations) {
+            Read(Archetto,null,0,999,"开技"),Read(Pepe,null,0,999,"触发"),elites??FeedStars(externalUnits,"华法琳")??(preview || externalUnits!=null?null:FieldStars("华法琳")),jobs,
+            simulate || replay || externalUnits!=null ? null : _board,Read(Rolls,preview?null:chosenRolls,0,999,"总刷新数"),stacks,decisions,pairs,simulate || replay ? null : externalUnits!=null ? positionMap : _locations) {
+                Activation=jobs.Count==0?externalHud?.Bonds?.ToDictionary(b=>b.Name,b=>b.Active):null,
+                CloudElitesOnField=FeedStars(externalUnits,"云迹")??(preview || externalUnits!=null?null:FieldStars("云迹")),
+                VisionCapped=VisionCap.IsChecked==true,
+                CloudCasts=Read(CloudSkills,2,0,2,"云迹开技")??2,Vacancies=Read(Spaces,null,0,12,"可用上场位"),
+                CloudLetter=HasLetter.IsChecked==true || externalUnits?.Any(u=>u.Name=="云迹" && u.Letter>0)==true,
+                LetterBonus=Read(Letters,externalUnits?.Where(u=>u.Name=="云迹").Sum(u=>u.Letter)??(HasLetter.IsChecked==true?1:0),0,99,"信件加层")??0,
                 HudTiers=simulate || replay || _locations.Count>0 || jobs.Count>0 ? null : _tracker.Tiers(round),
-                ActiveCopies=preview ? null : pieces.Items.Where(p=>p.Manual!=null).Select(p=>p.Name).Distinct().ToDictionary(n=>n,n=>pieces.Items.Count(p=>p.Name==n && p.Active==true)),
-                ConfirmedHires=simulate || replay ? 0 : _journal.Total };
-        var t = new Turn(round,level,money,cost,pool,shop,Used.IsChecked == true,preview?Math.Max(0,Refresh.SelectedIndex-1):Math.Min(4,RollGuess),
+                ActiveCopies=preview ? null : externalCounts??pieces.Items.Where(p=>p.Manual!=null).Select(p=>p.Name).Distinct().ToDictionary(n=>n,n=>pieces.Items.Count(p=>p.Name==n && p.Active==true)),
+                ConfirmedHires=simulate || replay ? 0 : externalArk!=null ? arkReader.Hires??_journal.Total:_journal.Total };
+        var t = new Turn(round,level,money,cost,pool,shop,Used.IsChecked == true,preview?Math.Max(0,Refresh.SelectedIndex-1):Math.Min(4,chosenRolls),
             Pressure.IsChecked == true,reward,!replay && Level.Text.Length == 0 && hud?.UpgradeMaxed == true,
             Hundred.IsChecked == true,Discount.SelectedIndex,FocusBox.SelectedIndex > 0 ? FocusBox.SelectedItem as string : null,live);
-        bool bellOnly=Mode.SelectedIndex==6;
-        Route? selected=Mode.SelectedIndex is >=1 and <=5 ? (Route)(Mode.SelectedIndex-1) : null;
+        bool bellOnly=Mode.SelectedIndex==8;
+        Route? selected=Mode.SelectedIndex is >=1 and <=7 ? (Route)(Mode.SelectedIndex-1) : null;
+        if(!selected.HasValue && !bellOnly) selected=externalHud?.Band switch {"band_copy"=>Route.Dusk,"band_upgrade"=>Route.Muelsyse,_=>null};
         var route=_coach.Follow(t,selected,preview || round==0 ? null : _followed,bellOnly);
         if (!preview && round>0) _followed=route;
         var fit=_ranked.Single(f=>f.Route==route);
+        bool reverse=route is Route.Dusk or Route.Muelsyse;
+        ReverseOptions.Visibility=reverse?Visibility.Visible:Visibility.Collapsed;
+        if(reverse) t=t with {Used=Once.IsChecked==true};
         bool chiave=route==Route.Chiave;
         Refresh.Visibility=chiave?Visibility.Visible:Visibility.Collapsed;
-        Used.Visibility=chiave?Visibility.Collapsed:Visibility.Visible;
+        Used.Visibility=chiave || reverse?Visibility.Collapsed:Visibility.Visible;
         FocusBox.Visibility=route==Route.Quintus?Visibility.Visible:Visibility.Collapsed;
         var a=_coach.Evaluate(route,t);
         _lastAdvice=a;
@@ -531,7 +574,7 @@ public partial class CoachView : UserControl
                 : (round == 0 ? "开局推荐 · " : "按持有推断 · ") + fit.Label + "。可在上方锁定。";
         bool changes=decisions.Passed.Count+decisions.Sold.Count+decisions.Keep.Count+decisions.OtherTargets.Count>0 || decisions.Stay;
         SkipButton.Visibility=!reward && (a.Offer!=null || a.Liquidate.Length>0 ||
-            a.Cast!=null && (route is Route.Suzuran or Route.Siracusa or Route.Quintus) || a.WillLevel && a.Cast==null)
+            a.Cast!=null && (route is Route.Suzuran or Route.Siracusa or Route.Quintus or Route.Dusk or Route.Muelsyse) || a.WillLevel && a.Cast==null)
             ?Visibility.Visible:Visibility.Collapsed;
         SkipButton.Content=a.Liquidate.Length>0?"保留这些牌":a.Offer!=null?"本轮跳过"+a.Offer:a.Cast!=null?"换个目标":"本轮留本";
         Reconsider.Visibility=changes?Visibility.Visible:Visibility.Collapsed;
@@ -551,11 +594,14 @@ public partial class CoachView : UserControl
         Goals.Text = a.Progress;
         Shelf.Text = shop.Length==0 ? "商店待识别" : (reward?"晋升三选一 · 免费  ":"商店  ")+string.Join("、",shop.Select(x=>x.Name+(_gear.Contains(x.Name)?x.Price>0?$"〔装 {x.Price}金〕":"〔装备〕":"")));
         var layers=replay || simulate ? "" : _tracker.Display(round);
+        if(externalLayers?.Count>0) layers="HUD  "+string.Join("  ",externalHud!.Bonds!.Where(b=>b.Active || b.Total>0).Select(b=>b.Name+b.Total));
         Layers.Text=layers.Length==0 ? "层数 · 等待顶部盟约栏连续可见" : "层数  "+layers;
         if (manual || Inv.Text.Length+Vision.Text.Length+Speed.Text.Length>0)
             Layers.Text+=(Inv.Text.Length>0?"  手动投资 "+Inv.Text:"")+(Vision.Text.Length>0?"  手动远见 "+Vision.Text:"")+
                 (Speed.Text.Length>0?"  手动迅捷 "+Speed.Text:"");
-        RenderInventory(pool,realShelf && !reward ? shop : [],simulate || replay);
+        RenderInventory(pool,realShelf && !reward ? shop : [],simulate || replay,externalUnits);
+        if(externalUnits!=null) InventoryHint.Text="桥接名单 · 采纳并断开后可手动校正";
+        else if(InventoryHint.Text.StartsWith("桥接名单")) InventoryHint.Text="";
         var currentBoard=live.Board?.Round==round ? live.Board : null;
         var seen=currentBoard?.Units.Where(u=>!u.NeedsReview && u.Name!=null &&
             (!pool.ManualLimits.ContainsKey(u.Name) || pool.IsOwned(u.Name))).ToArray()??[];
@@ -579,6 +625,11 @@ public partial class CoachView : UserControl
             (DateTimeOffset.UtcNow-observation.Frame.Time).TotalSeconds>3;
         BoardText.Text=(stale?"棋盘超过 3 秒未更新，沿用上次位置；请切回自己的准备画面。\n":"")+(seen.Length==0 && live.Locations?.Count is not >0 && pool.Owned.Count>0?"未取得棋盘，暂按持有推演\n":"")+"上场  "+(active.Count>0?Join(active):"待确认")+"\n整备  "+(reserve.Count>0?Join(reserve):"—")+
             (unknown.Length>0?"\n待定位  "+Join(unknown):"")+(live.Locations?.Count>0?"\n* 本轮手动校正":"");
+        if(externalUnits!=null)
+        {
+            string Group(bool? on)=>string.Join("、",externalUnits.Where(z=>z.On==on).Select(z=>z.Name+(z.Elite==true?"★":"")));
+            BoardText.Text="上场  "+Group(true)+"\n整备  "+Group(false)+(Group(null).Length>0?"\n待定位  "+Group(null):"");
+        }
         Next.Text=a.Steps.FirstOrDefault()??a.Buy;
         if (!PurchaseEnabled()) InventoryHint.Text="自动购买记录已关闭 · 可在设置中开启自动标记购买";
         else if (InventoryHint.Text.StartsWith("自动购买记录已关闭")) InventoryHint.Text="";
@@ -597,9 +648,9 @@ public partial class CoachView : UserControl
         int uncertain=raw?.Units.Count(u=>u.Name==null || u.NeedsReview)??0;
         MissingHint.Text=simulate || replay ? "" : (lost.Length==0?"":"待核对  "+string.Join("、",lost)+" · 暂保留持有  ")+
             (uncertain==0?"":$"{uncertain} 格身份待确认");
-        CellPanel.IsEnabled=!simulate && !replay;
+        CellPanel.IsEnabled=!simulate && !replay && externalUnits==null;
         Member.IsEnabled=!simulate && !replay;
-        EditControls.IsEnabled=!simulate && !replay;
+        EditControls.IsEnabled=!simulate && !replay && externalUnits==null;
         ExitPreview.Visibility=simulate || replay ? Visibility.Visible : Visibility.Collapsed;
         Warnings.Text = string.Join(" · ",warnings.Distinct());
     }

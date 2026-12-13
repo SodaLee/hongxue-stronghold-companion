@@ -9,7 +9,7 @@
     <UseWPF>true</UseWPF>
     <!-- Version is overridden by CI via -p:Version=x.y.z during release builds -->
     <!-- QuinCoach has a separate version and distribution channel. -->
-    <Version>0.7.0</Version>
+    <Version>0.8.0</Version>
     <AssemblyTitle>Hongxue Stronghold Companion</AssemblyTitle>
     <Product>Hongxue Stronghold Companion</Product>
     <!-- Custom entry point with OS version guard (Program.cs); overrides WPF auto-generated Main -->

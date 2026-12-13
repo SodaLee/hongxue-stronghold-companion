@@ -6,16 +6,24 @@ namespace HongxueCompanion.Core.Coach;
 
 public readonly record struct InventoryEntry(string Name,int Count,bool Elite)
 {
+    public int ExtraStars { get; init; }
+    public int Stars => Elite ? Math.Min(Count,1+ExtraStars) : 0;
+    public static InventoryEntry Create(string name,int count,int stars) =>
+        new(name,count,count>0 && stars>0){ExtraStars=Math.Max(0,Math.Min(count,stars)-1)};
     public static InventoryEntry Read(DeployPoolState pool,string name) =>
-        new(name,pool.CountOf(name),pool.IsElite(name));
+        Create(name,pool.CountOf(name),pool.EliteCount(name));
 
     public InventoryEntry Adjust(int delta)
     {
-        if(delta==0) return this with {Elite=Count>0 && !Elite};
-        int count=Math.Clamp(Count+delta,0,9);
-        if(delta>0 && count-(Elite?1:0)>=3) return new(Name,count-2,true);
-        return new(Name,count,count>0 && Elite);
+        if(delta==0) return WithStars(Stars>=Count ? 0 : Stars+1);
+        int count=Count+delta;
+        int need=DeployPoolState.MergeSize(Name);
+        if(delta>0 && count-Stars>=need) return Create(Name,count-need+1,Stars+1);
+        return Create(Name,Math.Clamp(count,0,9),Stars);
     }
+    public InventoryEntry WithStars(int stars) => Create(Name,Count,stars);
+    public InventoryEntry Remove(bool elite) => Create(Name,Math.Max(0,Count-1),Stars-(elite?1:0));
+    public InventoryEntry Copy(bool elite) => elite ? Create(Name,Math.Min(9,Count+1),Stars+1) : Adjust(1);
 }
 
 public sealed class CoachInventory

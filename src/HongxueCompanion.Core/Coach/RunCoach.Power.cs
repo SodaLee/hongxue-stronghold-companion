@@ -115,7 +115,7 @@ public sealed partial class RunCoach
             if (n=="镜匠")
             {
                 if (t.Pool.IsElite(n)) return 0;
-                if (t.Pool.CountOf(n)==2) return 86;
+                if (t.Pool.OneFromPromotion(n)) return 86;
                 if (hand.Contains(n)) return t.Round<=4 ? 10:0;
                 int active=Small.Count(Enabled);
                 bool cross=Small.Any(b=>Enabled(b) && Current(b) is int v && v+Passive(b)==Threshold(b)-1);
@@ -147,7 +147,7 @@ public sealed partial class RunCoach
             SetGoals(p);
             var added=new List<string>();
             if (carry!="") added.Add(carry);
-            if (Grow && (t.Round<=5 || Small.Count(Enabled)>=2 || t.Pool.CountOf("镜匠")==2))
+            if (Grow && (t.Round<=5 || Small.Count(Enabled)>=2 || t.Pool.OneFromPromotion("镜匠")))
                 added.Add("镜匠");
             foreach(var n in shelf.Order(StringComparer.Ordinal))
             {
@@ -164,7 +164,7 @@ public sealed partial class RunCoach
         }
         public string? BattleReason(string n)
         {
-            if (n=="镜匠" && t.Pool.CountOf(n)==2) return "晋升后可留整备区，休整结束仍给已激活小盟约各 +1";
+            if (n=="镜匠" && t.Pool.OneFromPromotion(n)) return "晋升后可留整备区，休整结束仍给已激活小盟约各 +1";
             if (n=="镜匠") return MissingTank?"前期补挡三与群攻，兼叠已激活小盟约":"兼顾战力和已激活小盟约";
             if (RestBreakpoint(n) is string rest) return rest+(Partner(n).Why is string extra ? "，"+extra : "");
             if (Partner(n).Why is string why) return why;

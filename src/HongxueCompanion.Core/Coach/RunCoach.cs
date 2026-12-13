@@ -130,8 +130,8 @@ public sealed partial class RunCoach
             Route.Siracusa or Route.Chiave => ["铃兰"],
             _ => []
         };
-        bool Pair(string n) => t.Pool.CountOf(n) == 2 && !t.Pool.IsElite(n);
-        bool Wants(string n) => battle.RepeatGain(n) || (n=="镜匠" ? !t.Pool.IsElite(n) && (t.Round<=5 || !owned.Contains(n) || Pair(n)) : live?.Wants(n) ?? (!owned.Contains(n) || (!skip.Contains(n) && !t.Pool.IsElite(n)
+        bool Pair(string n) => t.Pool.OneFromPromotion(n);
+        bool Wants(string n) => Pair(n) || battle.RepeatGain(n) || (n=="镜匠" ? !t.Pool.IsElite(n) && (t.Round<=5 || !owned.Contains(n) || Pair(n)) : live?.Wants(n) ?? (!owned.Contains(n) || (!skip.Contains(n) && !t.Pool.IsElite(n)
             && (Pair(n) || plan.Core.Contains(n) || n is "复奏" or "奥斯塔" or "诗怀雅"))));
         bool Closing(string n) => !owned.Contains(n) && plan.Goals.Any(g =>
             Count(g.Bond) == g.Need - 1 && Has(n,g.Bond));
@@ -190,7 +190,7 @@ public sealed partial class RunCoach
         bool upgradeNow=levelDue && (!pair || canFirst) && available>=cost+t.Upgrade;
         bool levelFirst=canFirst && upgradeNow;
         string? purchase=shortfall ? null : best;
-        var reason = best == null ? "" : (battle.BattleReason(best) ?? live?.Reason(best)) is string why && !Pair(best) ? why : Pair(best) ? "第三张，晋升后先领奖" :
+        var reason = best == null ? "" : (battle.BattleReason(best) ?? live?.Reason(best)) is string why && !Pair(best) ? why : Pair(best) ? (best=="星极"?"第二张，晋升后先领奖":"第三张，晋升后先领奖") :
             Closing(best) ? "可补齐盟约人数" : plan.Core.Contains(best) ? "核心位" :
             owned.Contains(best) ? "留对子" : "补位";
         string buy = best == null ? (offers.Count == 0 ? hadOffers ? "已跳过本店候选，按当前持有安排" : "未读到可用干员，展开商店核对" :

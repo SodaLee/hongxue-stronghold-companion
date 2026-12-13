@@ -14,15 +14,48 @@ namespace HongxueCompanion.Core.Services;
 public sealed class ShopReader(IOcrEngine engine, IReadOnlyList<string> catalogNames)
 {
     private readonly string[] _names = catalogNames.OrderByDescending(n => n.Length).ToArray();
+    private readonly Coach.PortraitShelf portraits=new();
+    internal int TemplateCount => portraits.Known;
+    public bool VisualHit {get;private set;}
+    // Keep price evidence local to the board reconciler. The reward reader
+    // distinguishes unpriced cards, and the purchase detector owns its own copies.
+    internal ShopItem[] BoardOffers(BmpPixels? pixels,IReadOnlyList<ShopItem> cards,Coach.RefreshBadge? badge)
+    {
+        if(!IsShopOpen || FreePrices) return [];
+        return cards.Select(card=>{
+            double x=card.OcrRegion.X+card.OcrRegion.Width*.5;
+            var slot=_cardSlots.FirstOrDefault(s=>x>=s.Left && x<s.Left+s.Width);
+            int price=pixels!=null && badge!=null && slot.Width>0 ? badge.Price(pixels,slot.Left,slot.Width):0;
+            return new ShopItem{Name=card.Name,Id=card.Id,OcrRegion=card.OcrRegion,
+                Price=price>0 ? price:card.Price};
+        }).ToArray();
+    }
+    public async Task<IReadOnlyList<ShopItem>> ReadVisualAsync(byte[] bytes,BmpPixels? frame,int w,int h,IReadOnlyList<string> names)
+    {
+        VisualHit=false;
+        if(frame!=null && portraits.Read(frame,Theme.ToString()) is { } recognized)
+        {
+            IsShopOpen=true; PossibleReward=[]; FreePrices=false; VisualHit=true;
+            DiagnosticText="卡面匹配 "+recognized.Count+" 格";
+            return FinishItems(recognized,names);
+        }
+        _cardSlots=[];
+        var result=await ReadAsync(bytes,w,h,names);
+        if(IsShopOpen && frame!=null && !FreePrices)
+            portraits.Learn(frame,Theme.ToString(),_cardSlots,_controlRegion,result);
+        return result;
+    }
+
     private volatile GameShopTheme _theme = GameShopTheme.Terminal;
     public GameShopTheme Theme { get => _theme; set => _theme = value; }
     // QuinCoach 0.3: keep a separate, tightly aligned reward row for overlays without 收起.
     internal IReadOnlyList<ShopItem> PossibleReward { get; private set; } = [];
+    public bool RegularShop=>IsShopOpen && !FreePrices;
     internal bool FreePrices { get; private set; }
     public bool IsShopOpen { get; private set; }
     public string DiagnosticText { get; private set; } = "";
     private (double X, double Y, double Width, double Height) _controlRegion;
-    internal double CoachCardPitch => _cardSlots.Length==0?0:_cardSlots[0].Width;
+    public double CoachCardPitch => _cardSlots.Length==0?0:_cardSlots[0].Width;
     private (double Left, double Width)[] _cardSlots = [];
     private readonly Dictionary<(int Width, int Height, GameShopTheme Theme), (int Top, int Bottom)> _nameBands = [];
 

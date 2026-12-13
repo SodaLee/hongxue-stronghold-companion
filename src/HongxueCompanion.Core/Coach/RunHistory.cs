@@ -9,7 +9,12 @@ namespace HongxueCompanion.Core.Coach;
 public sealed record ReplayPiece(string Slot,string? Name,bool Reserve,bool Manual,bool Pending);
 public sealed record ReplayState(int Round,int? Money,Dictionary<string,int> Counts,string[] Elite,
     ReplayPiece[] Cells,Dictionary<string,int> Layers,Dictionary<string,int> Tiers,
-    Dictionary<string,bool> Overrides,string[] Missing);
+    Dictionary<string,bool> Overrides,string[] Missing)
+{
+    public Dictionary<string,int>? EliteCounts {get;init;}
+    public int? RefreshCount {get;init;}
+    public int? FreeRemaining {get;init;}
+}
 public sealed record ReplayEntry(int Step,DateTimeOffset Time,string Action,ReplayState State);
 public sealed record RunHistoryFile(int Version,ReplayEntry[] Events);
 public sealed class RunHistory
@@ -20,13 +25,14 @@ public sealed class RunHistory
     public void Clear()=>entries.Clear();
     private string? last;
     public bool Record(string action,int round,int? money,DeployPoolState pool,LiveRoster? board,
-        RunTracker tracker,IReadOnlyDictionary<string,bool> locations,bool force=false)
+        RunTracker tracker,IReadOnlyDictionary<string,bool> locations,bool force=false,int? rolls=null,int? free=null)
     {
         var cells=board?.Round==round ? board.Units.OrderBy(u=>u.Mark.Slot.Row).ThenBy(u=>u.Mark.Slot.Col)
             .Select(u=>new ReplayPiece(u.Mark.Slot.ToString(),u.Name,u.Mark.Slot.Bench,u.Manual,u.NeedsReview || u.Name==null)).ToArray():[];
         var state=new ReplayState(round,money,pool.Owned.Order().ToDictionary(n=>n,pool.CountOf),
             pool.Owned.Where(pool.IsElite).Order().ToArray(),cells,tracker.Levels(),tracker.Tiers(round),
-            new(locations),tracker.Missing.Where(pool.IsOwned).Order().ToArray());
+            new(locations),tracker.Missing.Where(pool.IsOwned).Order().ToArray())
+            {EliteCounts=pool.Owned.Where(pool.IsElite).Distinct().ToDictionary(n=>n,pool.EliteCount),RefreshCount=rolls,FreeRemaining=free};
         var key=JsonSerializer.Serialize(state,Options);
         if(!force && entries.Count>0 && key==last) return false;
         last=key;

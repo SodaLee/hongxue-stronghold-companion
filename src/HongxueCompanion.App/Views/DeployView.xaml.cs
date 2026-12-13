@@ -1829,12 +1829,13 @@ public partial class DeployView : UserControl
 
     internal void CorrectCoachBatch(IReadOnlyList<Core.Coach.InventoryEntry> entries)
     {
-        foreach(var (name,count,elite) in entries)
+        foreach(var entry in entries)
         {
+            var (name,count,_) = entry;
             if (!_operators.ContainsKey(name)) continue;
             int old=_state.CountOf(name);
             SetManualCount(name,count);
-            _state.SetElite(name,count>0 && elite);
+            _state.SetEliteCount(name,entry.Stars);
             if (count<old) _liveScanner?.LimitLiveMembers(name,count);
         }
         _tracking?.SyncDeployPool();

@@ -32,7 +32,7 @@ public sealed class DeployOwnership(DeployPoolState pool)
         bool changed=Purchase(name,offer,round,game);
         if(before==0) return (changed,false);
         SetFieldCopies(name,Math.Max(0,provisional-(overlap?1:0)));
-        if (overlap && before-(pool.IsElite(name)?1:0)<3) return (true,false);
+        if (overlap && pool.Ordinary(name)<DeployPoolState.MergeSize(name)) return (true,false);
         bool promoted=Coach.RunTracker.RecordCopy(pool,name,overlap ? before-1 : before);
         if(promoted) _arrivals.Remove(name);
         return (true,promoted);
@@ -48,6 +48,7 @@ public sealed class DeployOwnership(DeployPoolState pool)
         pool.Owned.Clear();
         pool.Counts.Clear();
         pool.Elite.Clear();
+        pool.ExtraElites.Clear();
         pool.Extra.Clear();
         pool.FieldCopies.Clear();
         pool.ManualLimits.Clear();

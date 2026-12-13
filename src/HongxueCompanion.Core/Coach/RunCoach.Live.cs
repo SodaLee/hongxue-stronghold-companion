@@ -12,6 +12,7 @@ public sealed record LiveInputs(int? Investment = null, int? Vision = null, int?
     IReadOnlyDictionary<string,string>? GearPairs=null, IReadOnlyDictionary<string,bool>? Locations=null)
 {
     public IReadOnlyDictionary<string,int>? HudTiers {get;init;}
+    public IReadOnlyDictionary<string,int>? ActiveCopies {get;init;}
     public int ConfirmedHires {get;init;}
 }
 
@@ -170,8 +171,8 @@ public sealed partial class RunCoach
             if (!Bell) return null;
             if (n=="塞雷娅" && !t.Pressure) return !hand.Contains(n) && Copy(1).Worth;
             if (n=="铃兰") return t.Round<13 && !t.Pool.IsElite(n) && Targets().Any();
-            if (n=="锡人") return Chase && (!Active || TinFirst || Invest<100 && t.Pool.CountOf(n)==2);
-            if (n=="可露希尔" && Active && Invest<100 && Grow && !t.Pressure) return !hand.Contains(n) || t.Pool.CountOf(n)==2;
+            if (n=="锡人") return Chase && (!Active || TinFirst || Invest<100 && t.Pool.OneFromPromotion(n));
+            if (n=="可露希尔" && Active && Invest<100 && Grow && !t.Pressure) return !hand.Contains(n) || t.Pool.OneFromPromotion(n);
             if (c.Has(n,"投资人") && !c.Has(n,"炎") && !t.Pressure && (!Chase || Active)) return false;
             if (n=="诗怀雅" && t.Round>=13 && t.Money>=4 && Count("炎")>=3) return false;
             return null;

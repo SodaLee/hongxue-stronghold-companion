@@ -102,6 +102,11 @@ internal sealed class CovenantDigits
         for(int y=0;y<20;y++)
         for(int x=0;x<57;x++)
             mask[x,y]=White(p,cx+(int)Math.Round((x-28)*s),(int)((134+y+.5)*s));
+        return RecognizeMask(mask);
+    }
+
+    internal int? RecognizeMask(bool[,] mask)
+    {
         bool[,] visited=new bool[57,20];
         int? value=null;
         for(int x=0;x<57;x++)

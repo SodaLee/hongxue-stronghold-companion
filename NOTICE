@@ -106,3 +106,8 @@ Hypergryph, separate from the software license.
 QuinCoach 0.7 · 2026-12-13. Modified solo opening detection, covenant
 scroll reconciliation, route comparison, run isolation, roster editing,
 version display and the regression harness on the independent coach branch.
+
+QuinCoach 0.8 · 2026-12-13. Modified capture scheduling, visual shop
+matching, refresh tracking, ownership and promotion accounting, the
+operations panel and offline tests. Added a developer-only video replay
+command that uses a separately installed FFmpeg executable.

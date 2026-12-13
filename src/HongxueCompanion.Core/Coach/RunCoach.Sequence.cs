@@ -52,7 +52,7 @@ public sealed partial class RunCoach
         if (a.Purchase!=null)
         {
             steps.Add((money.HasValue?"买":"核价后买")+a.Purchase+$"，约 {cost} 金"+Balance(-cost));
-            if (t.Pool.CountOf(a.Purchase)==2 && !t.Pool.IsElite(a.Purchase))
+            if (t.Pool.OneFromPromotion(a.Purchase))
             {
                 steps.Add("晋升后先领三选一，再重算");
                 return steps.ToArray();

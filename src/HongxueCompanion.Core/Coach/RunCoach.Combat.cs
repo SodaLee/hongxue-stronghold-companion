@@ -23,11 +23,11 @@ public sealed partial class RunCoach
                         return ($"远见组合未就绪。若{n}本轮能触顶，备选给{n}，上限 +{t.Round}。",n);
                 return ("等两远见与在场转授位就绪。休整期叠层不吃战斗上限。",null);
             }
-            int w=!On("华法琳") ? 0 : units.Count>0 && x.Locations?.ContainsKey("华法琳")!=true ?
+            int w=!On("华法琳") ? 0 : x.ActiveCopies?.TryGetValue("华法琳",out int placed)==true ? placed : units.Count>0 && x.Locations?.ContainsKey("华法琳")!=true ?
                 units.Count(u=>!u.Mark.Slot.Bench && u.Name=="华法琳") : t.Pool.CountOf("华法琳");
-            int elite=Math.Clamp(x.EliteWarfarins ?? (t.Pool.IsElite("华法琳") ? 1 : 0),0,w);
-            bool uncertain=w>1 && x.EliteWarfarins==null && t.Pool.IsElite("华法琳");
-            if (uncertain) notes.Add("多张华法琳品质待核，暂按一精一普。");
+            int elite=Math.Clamp(x.EliteWarfarins ?? t.Pool.EliteCount("华法琳"),0,w);
+            bool uncertain=w<t.Pool.CountOf("华法琳") && x.EliteWarfarins==null && t.Pool.EliteCount("华法琳")>0 && t.Pool.Ordinary("华法琳")>0;
+            if (uncertain) notes.Add("多张华法琳品质待核，暂按精锐优先上场。");
             if (w>0) Face("华法琳","空弦");
             if (w>1) positions.Add(elite>0 && w>elite ? "一普一精分别占空弦两侧。" : "同品质转授只计一份，空出重复位。");
             bool pepe=On("佩佩");

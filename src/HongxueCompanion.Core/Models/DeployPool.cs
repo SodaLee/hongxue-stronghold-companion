@@ -33,6 +33,19 @@ public sealed class DeployPoolState
     [JsonPropertyName("showInGame")] public bool ShowInGame { get; set; }
     [JsonPropertyName("automaticLiveField")] public bool AutomaticLiveField { get; set; }
 
+    // Older saves represent one elite by membership. Store only the excess.
+    [JsonPropertyName("extraElites")] public Dictionary<string,int> ExtraElites { get; set; } = [];
+    public int EliteCount(string name) => IsElite(name) ? Math.Clamp(1+ExtraElites.GetValueOrDefault(name),0,CountOf(name)) : 0;
+    public int Ordinary(string name) => CountOf(name)-EliteCount(name);
+    public static int MergeSize(string name) => name=="星极" ? 2 : 3;
+    public bool OneFromPromotion(string name) => Ordinary(name)==MergeSize(name)-1;
+    public void SetEliteCount(string name,int count)
+    {
+        count=Math.Clamp(count,0,CountOf(name));
+        SetElite(name,count>0);
+        if(count>1) ExtraElites[name]=count-1;
+    }
+
     public bool IsOwned(string name) => Owned.Contains(name);
     public bool IsElite(string name) => Elite.Contains(name);
     /// <summary>Owned copies (0 when not owned).</summary>
@@ -45,17 +58,19 @@ public sealed class DeployPoolState
         SetOwned(name, count > 0);
         if (count > 1) Counts[name] = count;
         else Counts.Remove(name);
+        if(ExtraElites.ContainsKey(name)) SetEliteCount(name,EliteCount(name));
     }
 
     public void SetOwned(string name, bool owned)
     {
         Owned.Remove(name);
         if (owned) Owned.Add(name);
-        else { Elite.Remove(name); Counts.Remove(name); }
+        else { ExtraElites.Remove(name); Elite.Remove(name); Counts.Remove(name); }
     }
 
     public void SetElite(string name, bool elite)
     {
+        ExtraElites.Remove(name);
         Elite.Remove(name);
         if (elite) Elite.Add(name);
     }

@@ -45,6 +45,8 @@ public partial class OcrScannerService : IDisposable
         }
         return priced;
     }
+    public Coach.RefreshBadge? Badge {get;set;}
+    public event Action<Coach.ShopPulse,long,int>? CoachPulse;
     private long _lastLayers;
     private int _layersBusy;
     public event Action<LiveRoster,int?,IReadOnlyList<ShopItem>,long,int>? CoachBoard;
@@ -59,7 +61,7 @@ public partial class OcrScannerService : IDisposable
     private readonly Timer _scanTimer;
     private readonly int _normalScanIntervalMs;
     private bool _purchaseShopOpen;
-    private readonly Timer _shopFrameTimer = new(200);
+    private readonly Timer _shopFrameTimer = new(90);
     internal sealed record ShopFrame(byte[] Bytes, long Tick, long Revision, int Run, byte[] Money);
     private readonly List<ShopFrame> _shopFrames = [];
     private bool _capturingShop;
@@ -247,7 +249,7 @@ public partial class OcrScannerService : IDisposable
             (connection?.IsAdb != true || connection.IsUsingEnhancedCapture))
         {
             long now = CaptureTick();
-            interval = Math.Min(interval, _purchases.NeedsFastScan(now) || now < _fastPurchaseUntil ? 200 : 300);
+            interval = Math.Min(interval, _purchases.NeedsFastScan(now) || now < _fastPurchaseUntil ? 85 : 150);
         }
         if (!_purchaseShopOpen || !_automaticPurchaseTracking)
         {
@@ -708,7 +710,7 @@ public partial class OcrScannerService : IDisposable
             }
             var shelfCheckMs = elapsed.ElapsedMilliseconds - stageStart;
             stageStart = elapsed.ElapsedMilliseconds;
-            var rawItems = trackedShelf ?? await _shopReader.ReadAsync(shopFrame, imgWidth, imgHeight, _shopNames);
+            var rawItems = trackedShelf ?? await _shopReader.ReadVisualAsync(shopFrame, pixels, imgWidth, imgHeight, _shopNames);
             var shopMs = trackedShelf is null ? elapsed.ElapsedMilliseconds - stageStart : 0;
             if (trackedShelf == null)
             {
@@ -763,6 +765,16 @@ public partial class OcrScannerService : IDisposable
             // Opening and closing the enemy panel hides the shop for several capture ticks.
             // Keep the last comparable offers and balance until the next gameplay frame.
             bool shopOccluded = observedEnemyFrame || awaitingEnemyPanel && !shopOpenThisScan;
+            if (CoachPulse!=null && !catchingUp && !shopOccluded &&
+                (economy ?? CurrentEconomy) is {Round:int pulseRound,IsPreparation:true})
+            {
+                bool visible=shopOpenThisScan && !_shopReader.FreePrices;
+                int? remaining=visible && pixels!=null ? Badge?.Read(pixels) : null;
+                CoachPulse.Invoke(new(pulseRound,_terminalTracker.Level??0,frameTick,
+                    visible?rawItems.ToArray():[],remaining,visible,
+                    trackedShelf!=null ? "卡位" : _shopReader.VisualHit ? "卡面" : "文字复核",
+                    _shopReader.TemplateCount,Math.Max(0,CaptureTick()-frameTick),_shopReader.CoachCardPitch),captureRevision,runRevision);
+            }
             if (shopOccluded)
             {
                 lock (_runLock)
@@ -949,7 +961,7 @@ public partial class OcrScannerService : IDisposable
             else if (!shopOccluded && !shopOpenThisScan)
                 lock (_runLock) _liveState?.HideShop(frameTick);
             if (fieldReadForStatus && !shopOccluded && !observedEnemyFrame)
-                CoachBoard?.Invoke(LiveRoster,coachWallet,shopOpenThisScan ? rawItems.ToArray() : [],captureRevision,runRevision);
+                CoachBoard?.Invoke(LiveRoster,coachWallet,shopOpenThisScan ? _shopReader.BoardOffers(pixels,rawItems,Badge) : [],captureRevision,runRevision);
             if (!shopOccluded && !observedEnemyFrame && LayerReader is { } reader && frameTick-_lastLayers>=1000 &&
                 (economy ?? CurrentEconomy) is { Round:int layerRound } && Pixels() is { } scene &&
                 Interlocked.Exchange(ref _layersBusy,1)==0)

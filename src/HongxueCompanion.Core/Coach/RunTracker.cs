@@ -75,24 +75,20 @@ public sealed class RunTracker
     {
         // A copy that was already visible before shop confirmation must not be credited twice.
         if (before==0) return false;
-        int count=before+1;
-        int normals=count-(pool.IsElite(n)?1:0);
-        if (normals>=3)
-        {
-            pool.SetCount(n,count-2);
-            pool.SetElite(n,true);
-            pool.FieldCopies.Remove(n);
-            return true;
-        }
-        pool.SetCount(n,count);
-        return false;
+        var initial=InventoryEntry.Create(n,before,pool.EliteCount(n));
+        var result=initial.Adjust(1);
+        pool.SetCount(n,result.Count);
+        pool.SetEliteCount(n,result.Stars);
+        if(result.Stars<=initial.Stars) return false;
+        pool.FieldCopies.Remove(n);
+        return true;
     }
 
     public Dictionary<string,int> Levels()=>stacks.ToDictionary(p=>p.Key,p=>p.Value.Value);
 
     // Keep the baseline across transient unknown slots and independent wallet/board refreshes.
     // A member in Unlocated is a missing observation, not evidence against a sale.
-    private sealed record Sample(int Round,string Map,int? Wallet,Dictionary<string,int> Counts,long At);
+    private sealed record Sample(int Round,string Map,int? Wallet,Dictionary<string,int> Counts,long At,ShopItem[] Cards);
     private readonly Queue<Sample> recent=[];
     private string? pendingDelta;
     private int confirmations;
@@ -106,7 +102,7 @@ public sealed class RunTracker
     public void ResetBoard() { evidence.Reset(); CancelSale(); lastFrame=0; }
     public void Forget(string name)=>evidence.Forget(name);
     public sealed record Sold(string Name,int Count);
-    public IReadOnlyList<Sold> ObserveBoard(LiveRoster board,int? funds,DeployPoolState pool,Func<string,int> price)
+    public IReadOnlyList<Sold> ObserveBoard(LiveRoster board,int? funds,DeployPoolState pool,Func<string,int> price,IReadOnlyList<ShopItem>? offers=null)
     {
         evidence.Changes.Clear();
         var f=board.Observations.LastOrDefault();
@@ -126,7 +122,7 @@ public sealed class RunTracker
             return [];
         }
         var sales=ObserveSales(f.Round,f.Map,funds,board.Units.Select(u=>u.Name!).ToArray(),
-            f.Frame.Time.ToUnixTimeMilliseconds(),pool,price,evidence.Retained);
+            f.Frame.Time.ToUnixTimeMilliseconds(),pool,price,evidence.Retained,offers);
         if (sales.Count>0)
         {
             SaleProof=sales.All(s=>evidence.Cleared.Contains(s.Name)) ? "到账与原格图像复核" : "到账与连续棋盘复核";
@@ -139,7 +135,7 @@ public sealed class RunTracker
         ObserveSales(round,map,funds,names,tick,pool,price).FirstOrDefault()?.Name;
 
     public IReadOnlyList<Sold> ObserveSales(int round,string map,int? funds,string[] names,long tick,
-        DeployPoolState pool,Func<string,int> price,IReadOnlySet<string>? retained=null)
+        DeployPoolState pool,Func<string,int> price,IReadOnlySet<string>? retained=null,IReadOnlyList<ShopItem>? offers=null)
     {
         if (tick<=lastFrame) return [];
         lastFrame=tick;
@@ -151,21 +147,32 @@ public sealed class RunTracker
 
         foreach(var before in recent)
         {
-            if (now.Any(p=>p.Value>before.Counts.GetValueOrDefault(p.Key))) continue;
+            // Sale and a new purchase can land in the same capture. Require a priced
+            // disappearing offer, a new matching unit and the exact net balance.
+            int spent=0;
+            if(now.Any(p=>p.Value>before.Counts.GetValueOrDefault(p.Key)))
+            {
+                if(offers==null || offers.Count==0 || before.Cards.Length!=offers.Count+1 ||
+                   tick-before.At>2200 || offers.Any(c=>!before.Cards.Any(o=>ShopPurchaseDetector.SameNamedSlot(o,c)))) continue;
+                var lost=before.Cards.Where(c=>!offers.Any(o=>ShopPurchaseDetector.SameNamedSlot(o,c))).ToArray();
+                if(lost is not [{Price:>0} buy] || now.GetValueOrDefault(buy.Name)!=1 || before.Counts.ContainsKey(buy.Name) ||
+                    !pool.IsOwned(buy.Name) || now.Any(p=>p.Key!=buy.Name && p.Value>before.Counts.GetValueOrDefault(p.Key))) continue;
+                spent=buy.Price;
+            }
             var removed=before.Counts.Where(p=>p.Value>now.GetValueOrDefault(p.Key))
                 .Select(p=>new Sold(p.Key,p.Value-now.GetValueOrDefault(p.Key))).OrderBy(p=>p.Name,StringComparer.Ordinal).ToArray();
             if (removed.Length==0 || removed.Any(p=>pool.CountOf(p.Name)!=before.Counts[p.Name] ||
                 pool.IsElite(p.Name) && before.Counts[p.Name]>1)) continue;
             // A pair becoming one can also be a merge. Require matching payment.
             int expected=removed.Sum(p=>price(p.Name)*p.Count);
-            if (funds-before.Wallet!=expected) continue;
+            if (funds-before.Wallet!=expected-spent) continue;
             if (!paid || removed.Sum(p=>p.Count)>candidates.Sum(p=>p.Count))
             {
                 candidates=removed;
                 paid=true;
             }
         }
-        var current=new Sample(round,map,funds,now,tick);
+        var current=new Sample(round,map,funds,now,tick,offers?.ToArray()??[]);
         recent.Enqueue(current);
         // A shopper can spend the credited coins before a second screenshot.
         // Require the exact earlier credit and all remaining units plus a new, different card.
@@ -190,7 +197,7 @@ public sealed class RunTracker
         confirmations++;
         if (confirmations<2 || tick-firstMissing<120) return [];
         CancelSale();
-        recent.Enqueue(new(round,map,funds,now,tick));
+        recent.Enqueue(current);
         return candidates;
     }
     public void CancelSale() { recent.Clear(); pendingDelta=null; paidFrame=null; awaitingPurchase=[]; }

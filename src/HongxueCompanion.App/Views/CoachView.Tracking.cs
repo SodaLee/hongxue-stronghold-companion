@@ -43,7 +43,7 @@ public partial class CoachView
         Candidate.ItemsSource=null;
         if(SlotPicker.SelectedItem is not Choice choice) return;
         CellHint.Text="在上方选姓名，或点「候选」查找。";
-        Member.Text=choice.Name??"";
+        ChooseName(choice.Name??"");
     }
     private LiveUnit? FindUnit(Choice choice)=>raw?.Units.FirstOrDefault(u=>u.Id==choice.Id &&
         u.Mark.Slot==choice.Slot && u.Name==choice.Name);
@@ -63,7 +63,7 @@ public partial class CoachView
     }
     private void SelectCandidate(object sender,SelectionChangedEventArgs e)
     {
-        if(Candidate.SelectedItem is string name) Member.Text=name;
+        if(Candidate.SelectedItem is string name) ChooseName(name);
     }
     private void ConfirmCell(object sender,RoutedEventArgs e)=>EditCell(false);
     private void EmptyCell(object sender,RoutedEventArgs e)=>EditCell(true);
@@ -93,7 +93,7 @@ public partial class CoachView
     private void Record(string action,bool force=false,int? wallet=null)
     {
         if(_pool==null || _tracker==null) return;
-        if(history.Record(action,_lastRound??0,wallet??_tracking.Economy?.Money,_pool,_board,_tracker,_locations,force) && loaded==null)
+        if(history.Record(action,_lastRound??0,wallet??_tracking.Economy?.Money,_pool,_board,_tracker,_locations,force,rolls.Count,rolls.Free) && loaded==null)
             ShowStep();
     }
     private void ShowStep()
@@ -103,10 +103,10 @@ public partial class CoachView
         int i=cursor<0 ? list.Count-1 : Math.Min(cursor,list.Count-1);
         var e=list[i];var s=e.State;
         var cells=s.Cells.Select(c=>c.Slot+" "+(c.Name??"?")+(c.Manual?"*":c.Pending?"?":""));
-        string held=string.Join("、",s.Counts.Select(p=>p.Key+(s.Elite.Contains(p.Key)?"★":"")+(p.Value==1?"":"×"+p.Value)));
+        string held=string.Join("、",s.Counts.Select(p=>p.Key+(s.Elite.Contains(p.Key)?"★"+(s.EliteCounts?.GetValueOrDefault(p.Key)??1):"")+(p.Value==1?"":"×"+p.Value)));
         string layers=string.Join("  ",s.Layers.Keys.Union(s.Tiers.Keys).Select(n=>n+new string('Ⅰ',Math.Clamp(s.Tiers.GetValueOrDefault(n),0,3))+
             (s.Layers.TryGetValue(n,out int v)?v.ToString():"—")));
-        ReplayText.Text=$"{(loaded!=null?"文件":cursor<0?"实时":"回看")} {i+1}/{list.Count}   {e.Time:HH:mm:ss}   R{s.Round}   {s.Money?.ToString()??"?"} 金\n{e.Action}\n持有  {held}\n"+
+        ReplayText.Text=$"{(loaded!=null?"文件":cursor<0?"实时":"回看")} {i+1}/{list.Count}   {e.Time:HH:mm:ss}   R{s.Round}   {s.Money?.ToString()??"?"} 金\n{e.Action} · 换店 {s.RefreshCount?.ToString()??"—"} · 免费 {s.FreeRemaining?.ToString()??"—"}\n持有  {held}\n"+
             string.Join("、",cells)+"\n"+layers+(s.Missing.Length==0?"":"\n待核对  "+string.Join("、",s.Missing))+
             (s.Overrides.Count==0?"":"\n手动  "+string.Join("、",s.Overrides.Select(p=>p.Key+(p.Value?"上场":"整备"))));
     }

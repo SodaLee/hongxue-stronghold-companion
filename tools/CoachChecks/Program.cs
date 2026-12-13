@@ -17,6 +17,11 @@ void Check(bool ok, string reason)
     if (!ok) throw new InvalidOperationException(reason);
     total++;
 }
+if(args.Length>=3 && args[1]=="--video")
+{
+    await ShopReplay.Run(args,valid);
+    return;
+}
 // Optional real OCR fixture run. Use 24-bit BMP copies of the three single_player screenshots.
 if (args.Length == 3 && args[1] == "--solo")
 {
@@ -494,6 +499,13 @@ for(int r=1;r<=15;r++)
     witness.Witness(At(1),[named,kept],8);
     witness.Witness(At(400,one),[kept],5);
     Check(witness.Witness(At(800),[kept],5)==null && witness.Total==0,"transient unit rejected");
+    witness.Reset();
+    var otherCard=new ShopItem{Name="铃兰",Price=3,OcrRegion=(.4,.7,.08,.04)};
+    var otherUnit=Unit("铃兰",1,-1);
+    witness.WitnessBatch(At(1),[named,kept,otherCard],8);
+    witness.WitnessBatch(At(400,one,otherUnit),[kept],2);
+    Check(witness.WitnessBatch(At(800,one,otherUnit),[kept],2)?.Names.Length==2 &&
+        witness.Credit(4,["截云","铃兰"],false).Length==0,"batch purchase no late duplicates");
     var solo=At(100,one);
     ownership.Observe(new(solo.Observations[0],solo.Units));
     Check(ownership.CoachPurchase("截云",origin,4,Guid.Empty).Changed && bag.CountOf("截云")==1,"field before debit");
@@ -651,6 +663,7 @@ for(int r=1;r<=15;r++)
     Check(both.CoreCovenants.SequenceEqual(groups),"preview does not mutate active group");
 }
 
+VisionCases.Run(args,Check);
 foreach(string directory in args.Skip(1))
 {
     using var defs=JsonDocument.Parse(File.ReadAllText(Path.Combine(args[0],"covenants.json")));

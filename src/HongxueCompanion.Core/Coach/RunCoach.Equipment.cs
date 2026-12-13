@@ -33,8 +33,8 @@ public sealed partial class RunCoach
                         .ThenBy(n=>n,StringComparer.Ordinal).FirstOrDefault();
                     return Target(62,receiver,receiver==null?"":$"{string.Join("、",Bonds(receiver))} 各 +3，无需激活");
                 case "拟态物质":
-                    return Target(97,hand.Where(n=>t.Pool.CountOf(n)==2 && !t.Pool.IsElite(n))
-                        .OrderByDescending(n=>finishers.Contains(n)).ThenByDescending(n=>c._ops[n].Tier).FirstOrDefault(),"补第三张初始干员，触发晋升");
+                    return Target(97,hand.Where(n=>t.Pool.OneFromPromotion(n))
+                        .OrderByDescending(n=>finishers.Contains(n)).ThenByDescending(n=>c._ops[n].Tier).FirstOrDefault(),"补齐普通干员，触发晋升");
                 case "博士投影" when t.Round<14:
                     return Target(90,First(finishers.Where(n=>!t.Pool.IsElite(n)).ToArray()),"下回合晋升精锐");
                 case "变形同构体" when x.GearPairs!=null:

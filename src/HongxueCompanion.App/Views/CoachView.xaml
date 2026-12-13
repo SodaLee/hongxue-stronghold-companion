@@ -1,4 +1,4 @@
-<!-- QuinCoach · 0.7 · 2026-12-13 -->
+<!-- QuinCoach · 0.8 · 2026-12-13 -->
 <UserControl x:Class="HongxueCompanion.App.Views.CoachView"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
@@ -59,6 +59,7 @@
    </Border>
    <Border Style="{StaticResource CoachCard}">
     <StackPanel>
+     <TextBlock x:Name="RollStatus" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
      <TextBlock x:Name="Shelf" Style="{StaticResource Label}"/>
      <TextBlock x:Name="Formation" Style="{StaticResource Body}" Margin="0,5"/>
      <TextBlock x:Name="Layers" Style="{StaticResource Body}" Margin="0,4"/>
@@ -77,16 +78,24 @@
        <DataTemplate>
         <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="5" Margin="0,3,5,0">
          <StackPanel Orientation="Horizontal">
-          <Button Content="{Binding Label}" Click="SelectHeld" Style="{StaticResource SmallActionButton}" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" Padding="6,0" BorderThickness="0" ToolTip="选中干员，修改位置或精锐状态"/>
-          <Button Content="+" Click="QuickAdd" Style="{StaticResource SmallActionButton}" Width="26" Height="27" FontSize="15" Padding="0" BorderThickness="0" ToolTip="{Binding AddLabel}" AutomationProperties.Name="{Binding AddLabel}"/>
-          <Button Content="−" Click="QuickRemove" Style="{StaticResource SmallActionButton}" Tag="danger" Width="30" Height="27" FontSize="17" Padding="0" BorderThickness="0" ToolTip="{Binding RemoveLabel}" AutomationProperties.Name="{Binding RemoveLabel}"/>
+          <Button Click="SelectHeld" ToolTip="{Binding Detail}" Style="{StaticResource SmallActionButton}" Padding="2,0" BorderThickness="0">
+           <StackPanel Orientation="Horizontal">
+            <Image Source="{Binding Icon}" Width="23" Height="23" Stretch="UniformToFill"/>
+            <TextBlock Text="{Binding Label}" Margin="3,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}"/>
+           </StackPanel>
+          </Button>
+          <Button Content="{Binding Place}" Click="MovePiece" ToolTip="切换这一张的上场或整备状态，本轮有效" Style="{StaticResource SmallActionButton}" Padding="4,0" BorderThickness="0"/>
+          <Button Content="{Binding Star}" Click="StarPiece" ToolTip="只切换这一张的精锐状态" Style="{StaticResource SmallActionButton}" Width="24" Padding="0" BorderThickness="0"/>
+          <Button Content="+" Click="QuickAdd" Style="{StaticResource SmallActionButton}" Width="24" Padding="0" BorderThickness="0" ToolTip="补一张普通卡，达到条件自动合成"/>
+          <Button Content="⧉" Click="CopyPiece" Style="{StaticResource SmallActionButton}" Width="24" Padding="0" BorderThickness="0" ToolTip="补记同品质复制，如夕复制精锐"/>
+          <Button Content="×" Click="QuickRemove" Style="{StaticResource SmallActionButton}" Tag="danger" Width="28" Height="28" FontSize="17" Padding="0" BorderThickness="0" ToolTip="删除这一张，可撤销"/>
          </StackPanel>
         </Border>
        </DataTemplate>
       </ItemsControl.ItemTemplate>
      </ItemsControl>
      <DockPanel x:Name="ShopAddRow" Margin="0,5,0,0" Visibility="Collapsed">
-      <TextBlock Text="商店补记" Style="{StaticResource Caption}" Margin="0,3,5,0"/>
+      <TextBlock Text="最近补记" Style="{StaticResource Caption}" Margin="0,3,5,0"/>
       <ItemsControl x:Name="QuickShop">
        <ItemsControl.ItemsPanel>
         <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
@@ -101,8 +110,8 @@
      <TextBlock x:Name="BoardText" Style="{StaticResource Caption}" Margin="0,4"/>
      <Button x:Name="ExitPreview" Content="退出推演，编辑实战名单" Click="ClearManual" Style="{StaticResource SmallActionButton}" Padding="7,3"/>
      <WrapPanel x:Name="EditControls" Margin="0,6,0,2">
-      <TextBlock Text="姓名 " Style="{StaticResource Caption}" VerticalAlignment="Center"/>
-      <TextBox x:Name="Member" Width="100" MaxLength="35" VerticalContentAlignment="Center" KeyDown="AddFromKeyboard" ToolTip="输入完整姓名，按回车补记一张"/>
+      <TextBlock Text="搜索 " Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+      <TextBox x:Name="Member" Width="140" TextChanged="SearchChanged" MaxLength="35" VerticalContentAlignment="Center" KeyDown="AddFromKeyboard" ToolTip="输入部分姓名、拼音首字母或昵称，回车添加首项"/>
       <ComboBox x:Name="AllMembers" SelectionChanged="PickMember" Width="118" MaxDropDownHeight="280" Margin="4,0,0,0" ToolTip="全部干员"/>
       <Button Content="补录上场" Click="SetField" Style="{StaticResource SmallActionButton}" Margin="4,0,0,0" Padding="5,3"/>
       <Button Content="补录整备" Click="SetReserve" Style="{StaticResource SmallActionButton}" Margin="4,0,0,0" Padding="5,3"/>
@@ -111,6 +120,13 @@
       <Button Content="补记 +1" Click="AddOne" Style="{StaticResource SmallActionButton}" Margin="4,0,0,0" Padding="5,3"/>
       <Button Content="切换精锐" Click="ToggleElite" Style="{StaticResource SmallActionButton}" Margin="4,0,0,0" Padding="5,3"/>
      </WrapPanel>
+     <TextBlock Style="{StaticResource Caption}" Text="输入部分名字、首字母或昵称 · 回车补首项 · 点击头像旁的场/备或星标校正" TextWrapping="Wrap"/>
+     <ItemsControl x:Name="Matches" Visibility="Collapsed">
+      <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate><DataTemplate>
+       <Button Content="{Binding}" ContentStringFormat="+ {0}" Click="SelectMatch" Style="{StaticResource SmallActionButton}" Padding="7,2" Margin="0,4,5,0"/>
+      </DataTemplate></ItemsControl.ItemTemplate>
+     </ItemsControl>
      <TextBlock x:Name="MissingHint" Style="{StaticResource Caption}"/>
      <Expander x:Name="CellPanel" Header="逐格核对 · 上场与整备" Expanded="OpenCells" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,5">
       <StackPanel>

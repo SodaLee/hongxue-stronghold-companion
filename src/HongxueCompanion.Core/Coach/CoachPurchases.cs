@@ -33,13 +33,17 @@ public sealed class CoachPurchases
     private sealed record View(Guid Game,int Round,string Map,long Capture,int Revision,DateTimeOffset At,
         ShopItem[] Offers,int Wallet,Dictionary<long,FieldSlot> Cells);
     private View? previous;
-    private (string Name,long Id,DateTimeOffset Offer,DateTimeOffset Seen)? waiting;
+    private (Dictionary<long,string> Added,DateTimeOffset Offer,DateTimeOffset Seen)? waiting;
 
     public void ClearWitness() { previous=null;waiting=null; }
 
+    // Compatibility helper for a single receipt.
+    public (string Name,DateTimeOffset At)? Witness(LiveRoster roster,IReadOnlyList<ShopItem> cards,int? money) =>
+        WitnessBatch(roster,cards,money) is {Names.Length:1} one ? (one.Names[0],one.At):null;
+
     // Recovery when the shop detector missed the empty-card animation. Only accept
     // a stable new named bench piece, a matching debit and the SAME surviving slots.
-    public (string Name,DateTimeOffset At)? Witness(LiveRoster roster,IReadOnlyList<ShopItem> cards,int? money)
+    public (string[] Names,DateTimeOffset At)? WitnessBatch(LiveRoster roster,IReadOnlyList<ShopItem> cards,int? money)
     {
         if(roster.Observations.LastOrDefault() is not {PersonalBoard:true} f ||
            f.Round!=roster.Round || f.Map!=roster.Map || f.UncertainSlots.Length!=0 ||
@@ -59,27 +63,34 @@ public sealed class CoachPurchases
         if(waiting is {} proof)
         {
             if(time-proof.Seen<=TimeSpan.FromSeconds(2) && before.Wallet==wallet &&
-                roster.Units.Any(u=>u.Id==proof.Id && u.Name==proof.Name && u.Mark.Slot.Bench && !u.Manual) &&
+                proof.Added.All(pair=>roster.Units.Any(u=>u.Id==pair.Key && u.Name==pair.Value && !u.Manual)) &&
                 cards.Count==before.Offers.Length && cards.All(c=>before.Offers.Any(o=>ShopPurchaseDetector.SameNamedSlot(o,c))))
             {
                 if(time-proof.Seen<TimeSpan.FromMilliseconds(120)) return null;
                 waiting=null;
-                int prior=Credited(proof.Name);
-                witnessed[proof.Name]=witnessed.GetValueOrDefault(proof.Name)+1;
-                if(Credited(proof.Name)>prior) return (proof.Name,proof.Offer);
-                return null;
+                List<string> receipts=[];
+                foreach(var name in proof.Added.Values)
+                {
+                    int prior=Credited(name);
+                    witnessed[name]=witnessed.GetValueOrDefault(name)+1;
+                    if(Credited(name)>prior) receipts.Add(name);
+                }
+                return receipts.Count>0 ? (receipts.ToArray(),proof.Offer):null;
             }
             waiting=null;
         }
-        if(before.Offers.Length!=cards.Count+1 || wallet>=before.Wallet ||
+        int count=before.Offers.Length-cards.Count;
+        if(count is <1 or >5 || wallet>=before.Wallet ||
             cards.Any(c=>!before.Offers.Any(o=>ShopPurchaseDetector.SameNamedSlot(o,c))) ||
-            previous.Cells.Count!=before.Cells.Count+1 ||
+            previous.Cells.Count!=before.Cells.Count+count ||
             before.Cells.Any(p=>!previous.Cells.TryGetValue(p.Key,out var position) || p.Value!=position)) return null;
-        if(before.Offers.Where(o=>!cards.Any(c=>ShopPurchaseDetector.SameNamedSlot(o,c))).ToArray() is not [var lost] ||
-            lost.Price>0 && before.Wallet-wallet!=lost.Price) return null;
-        var added=roster.Units.Single(u=>!before.Cells.ContainsKey(u.Id));
-        if(added.Mark.Slot.Bench && !added.Manual && added.Name==lost.Name)
-            waiting=(lost.Name,added.Id,before.At,time);
+        var lost=before.Offers.Where(o=>!cards.Any(c=>ShopPurchaseDetector.SameNamedSlot(o,c))).ToArray();
+        var added=roster.Units.Where(u=>!before.Cells.ContainsKey(u.Id)).ToArray();
+        if(lost.Length!=count || added.Any(u=>!u.Mark.Slot.Bench || u.Manual) ||
+            before.Wallet-wallet<lost.Sum(o=>Math.Max(1,o.Price)) ||
+            lost.All(o=>o.Price>0) && before.Wallet-wallet!=lost.Sum(o=>o.Price) ||
+            !lost.Select(o=>o.Name).Order().SequenceEqual(added.Select(u=>u.Name!).Order())) return null;
+        waiting=(added.ToDictionary(u=>u.Id,u=>u.Name!),before.At,time);
         return null;
     }
 }

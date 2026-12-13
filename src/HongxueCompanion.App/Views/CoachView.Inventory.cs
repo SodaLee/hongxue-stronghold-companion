@@ -13,24 +13,37 @@ public partial class CoachView
     internal void BeginSession(DeployPoolState pool)=>edits.BeginSession(pool);
     internal event Action<IReadOnlyList<InventoryEntry>>? BatchCorrection;
 
-    public sealed record MemberButton(string Name,int Count,bool Elite)
+    public sealed record MemberButton(string Name,long Id,bool Elite,string Place,string Detail,bool Ambiguous)
     {
-        public string Label=>Name+(Elite?"★":"")+(Count>1?" ×"+Count:"");
-        public string AddLabel=>"补记一张"+Name;
-        public string RemoveLabel=>Count>1?"移除一张"+Name:"移除"+Name;
+        public string Label=>Name;
+        public string Star=>(Elite?"★":"☆")+(Ambiguous?"?":"");
+        public string? Icon
+        {
+            get
+            {
+                var path=System.IO.Path.Combine(AppContext.BaseDirectory,"data","icons","operators",Name+".png");
+                return System.IO.File.Exists(path)?path:null;
+            }
+        }
     }
 
     private void RenderInventory(DeployPoolState pool,ShopItem[] shop,bool preview)
     {
-        var held=pool.Owned.Distinct().OrderBy(n=>n,StringComparer.CurrentCulture)
-            .Select(n=>new MemberButton(n,pool.CountOf(n),pool.IsElite(n))).ToArray();
+        var list=pieces;
+        if(preview) {list=new();list.Update(pool,null);}
+        var held=list.Items.OrderByDescending(p=>p.Active).ThenBy(p=>p.Name,StringComparer.CurrentCulture)
+            .Select(p=>new MemberButton(p.Name,p.Id,p.Elite,
+                (p.Active==true?"场":p.Active==false?"备":"?")+(p.Manual!=null?"*":""),
+                $"#{p.Id}  {p.Name} · "+(p.Slot?.ToString()??"待定位")+" · 点击姓名选中",
+                !p.GradeBound && pool.EliteCount(p.Name)>0 && pool.Ordinary(p.Name)>0)).ToArray();
         if(Held.ItemsSource is not MemberButton[] old || !held.SequenceEqual(old)) Held.ItemsSource=held;
-        HeldLabel.Text=(preview?"推演持有":"持有")+(held.Length==0?" · 暂无记录":"  "+held.Sum(m=>m.Count)+" 张");
-        Held.IsEnabled=!preview;
+        HeldLabel.Text=(preview?"推演持有":"持有")+(held.Length==0?" · 暂无记录":"  "+held.Length+" 张");
+        Held.IsEnabled=Matches.IsEnabled=!preview;
         ClearHeld.Visibility=!preview && held.Length>0?Visibility.Visible:Visibility.Collapsed;
         UndoEdit.Visibility=!preview && edits.HasUndo?Visibility.Visible:Visibility.Collapsed;
         ResumeHeld.Visibility=!preview && held.Length==0 && edits.SavedCount>0 ? Visibility.Visible : Visibility.Collapsed;
-        var offers=shop.Select(x=>x.Name).Where(n=>_names.Contains(n) && !pool.IsOwned(n)).Distinct().ToArray();
+        if(!preview) foreach(var x in shop.Reverse()) RememberCard(x.Name);
+        var offers=shop.Select(x=>x.Name).Concat(recentCards).Where(_names.Contains).Distinct().Take(8).ToArray();
         if(QuickShop.ItemsSource is not string[] previous || !offers.SequenceEqual(previous))
             QuickShop.ItemsSource=offers;
         ShopAddRow.Visibility=!preview && offers.Length>0?Visibility.Visible:Visibility.Collapsed;
@@ -57,13 +70,17 @@ public partial class CoachView
 
     private void SelectHeld(object sender,RoutedEventArgs e)
     {
-        if(sender is Button {DataContext:MemberButton item}) Member.Text=item.Name;
+        if(sender is Button {DataContext:MemberButton item}) ChooseName(item.Name);
     }
 
     private void QuickRemove(object sender,RoutedEventArgs e)
     {
         if(sender is not Button {DataContext:MemberButton item} || !_pool.IsOwned(item.Name)) return;
-        var next=InventoryEntry.Read(_pool,item.Name).Adjust(-1);
+        if(PieceOf(sender) is not {} piece) return;
+        var next=InventoryEntry.Read(_pool,item.Name).Remove(piece.Elite);
+        pieces.Remove(piece);
+        SyncPosition(item.Name);
+        RememberCard(item.Name);
         ApplyEdits([next],next.Count==0?$"已移除 {item.Name}":$"{item.Name} 还剩 {next.Count} 张");
     }
 
@@ -71,13 +88,16 @@ public partial class CoachView
     {
         var name=(sender as Button)?.DataContext switch {MemberButton m=>m.Name,string n=>n,_=>null};
         if(name==null || !_names.Contains(name)) return;
-        Member.Text=name;
+        ChooseName(name);
         Correct(1);
     }
 
     private void AddFromKeyboard(object sender,KeyEventArgs e)
     {
+        if(e.Key==Key.Escape) {ChooseName("");return;}
         if(e.Key!=Key.Enter || _pool==null) return;
+        if(matches.Length>0) ChooseName(matches[0]);
+        if(CellPanel.IsExpanded && SlotPicker.SelectedIndex>=0) {e.Handled=true;EditCell(false);return;}
         e.Handled=true;
         Correct(1);
         Member.SelectAll();

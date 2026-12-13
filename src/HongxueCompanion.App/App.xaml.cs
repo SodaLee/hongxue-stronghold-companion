@@ -626,6 +626,12 @@ public partial class App : Application
             if (run==_ocrScanner.RunRevision && cap==captureService.Connection.CaptureRevision)
                 coach.UpdateShelf(cards,free,fallback);
         });
+        _ocrScanner.Badge = new Core.Coach.RefreshBadge(dataDir);
+        _ocrScanner.CoachPulse += (pulse,cap,run) => Dispatcher.InvokeAsync(() =>
+        {
+            if (run==_ocrScanner.RunRevision && cap==captureService.Connection.CaptureRevision)
+                coach.ObserveShop(pulse,cap);
+        });
         _ocrScanner.CoachBoard += (roster,money,offers,cap,run) => Dispatcher.InvokeAsync(() =>
         {
             if (run==_ocrScanner.RunRevision && cap==captureService.Connection.CaptureRevision)

@@ -53,7 +53,15 @@
    </Border>
    <Border Style="{StaticResource CoachCard}" BorderBrush="{DynamicResource AccentBrush}">
     <StackPanel>
-     <TextBlock Text="现在做" Style="{StaticResource Label}"/>
+     <StackPanel x:Name="RepriseOptions" Visibility="Collapsed">
+      <WrapPanel>
+       <CheckBox x:Name="BonusUsed" Content="本轮已触发二重奏" Click="Changed" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,3,10,4"/>
+       <CheckBox x:Name="AlphaEnabled" Content="本地模型对照" Click="Changed" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,3,0,4"
+                 ToolTip="需启动 Alpha-Ark serve，仅向本机 QuinCoach 目录写入当前复奏局面"/>
+      </WrapPanel>
+      <TextBlock x:Name="AlphaText" Style="{StaticResource Body}" Margin="0,3,0,3"/>
+     </StackPanel>
+     <TextBlock x:Name="NowLabel" Text="现在做" Style="{StaticResource Label}"/>
      <TextBlock x:Name="Next" FontSize="17" LineHeight="25" FontWeight="SemiBold" Style="{StaticResource Body}" Margin="0,3,0,4"/>
      <TextBlock x:Name="After" FontSize="14" LineHeight="22" Style="{StaticResource Body}"/>
      <TextBlock x:Name="Impact" Style="{StaticResource Body}" Margin="0,3"/>

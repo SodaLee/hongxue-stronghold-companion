@@ -148,7 +148,7 @@ public partial class CoachView : UserControl
         {
             RememberCard(name);
             _actions.Purchase(name,null);
-            if(entry.Stars>_pool.EliteCount(name)) _promotedUntil=Environment.TickCount64+20000;
+            if(entry.Stars>_pool.EliteCount(name)) { BonusUsed.IsChecked=true; _promotedUntil=Environment.TickCount64+20000; }
         }
         ApplyEdits([entry],$"已校正 {name} ×{entry.Count}",remember:delta!=-1);
     }
@@ -203,6 +203,7 @@ public partial class CoachView : UserControl
     {
         if (promoted)
         {
+            BonusUsed.IsChecked=true;
             _tracker.ResetBoard();
             Record("合成精锐 · "+string.Join("、",_pool.Owned.Where(_pool.IsElite)),true);
         }
@@ -251,7 +252,7 @@ public partial class CoachView : UserControl
         Discount.ItemsSource = new[] { "远见未满 80", "远见 80+", "远见 150+" };
         Refresh.SelectedIndex = Discount.SelectedIndex = 0;
         _expiry.Tick += (_,_) => { _expiry.Stop(); _shop = []; Render(); };
-        IsVisibleChanged += (_,_) => { if (IsVisible) Render(); };
+        IsVisibleChanged += (_,_) => { if (IsVisible) Render(); else StopAlpha(); };
     }
 
     internal void Connect(IEnumerable<Operator> ops, BanViewModel ban, TrackingViewModel tracking, DeployPoolState pool, Dictionary<string,string> jobs,IEnumerable<Equipment> equipment)
@@ -269,7 +270,7 @@ public partial class CoachView : UserControl
         AllMembers.SelectedIndex=0;
         _coach = new(ops,ban,equipment);
         Mode.ItemsSource = new[] { "自动 · 跟随实战", "昆图斯 · 不稳定要素", "二本叙拉古 · 贾维",
-            "铃兰叙拉古 · 御守之力", "坚雷 · 远见", "铃兰 · 大炎投资人", "云迹倒转 · 夕（幻画为真）", "云迹倒转 · 缪缪（至纯凝结）", "铃兰 · 自动分流" };
+            "铃兰叙拉古 · 御守之力", "坚雷 · 远见", "铃兰 · 大炎投资人", "云迹倒转 · 夕（幻画为真）", "云迹倒转 · 缪缪（至纯凝结）", "铃兰 · 自动分流", "复奏 · 二重奏" };
         Mode.SelectedIndex = 0;
         ban.BansChanged += UpdateRanks;
         tracking.PropertyChanged += (_,e) =>
@@ -360,6 +361,8 @@ public partial class CoachView : UserControl
         _journal.Credit(_lastRound,[],false);
         _expiry.Stop();
         _shop = [];
+        BonusUsed.IsChecked=false;
+        StopAlpha();
         Used.IsChecked=false;
         Reward.SelectedIndex=0;
         _promotedUntil=0;
@@ -551,8 +554,8 @@ public partial class CoachView : UserControl
             Pressure.IsChecked == true,reward,!replay && Level.Text.Length == 0 && hud?.UpgradeMaxed == true,
             Hundred.IsChecked == true,Discount.SelectedIndex,FocusBox.SelectedIndex > 0 ? FocusBox.SelectedItem as string : null,live);
         bool bellOnly=Mode.SelectedIndex==8;
-        Route? selected=Mode.SelectedIndex is >=1 and <=7 ? (Route)(Mode.SelectedIndex-1) : null;
-        if(!selected.HasValue && !bellOnly) selected=externalHud?.Band switch {"band_copy"=>Route.Dusk,"band_upgrade"=>Route.Muelsyse,_=>null};
+        Route? selected=Mode.SelectedIndex==9 ? Route.Reprise : Mode.SelectedIndex is >=1 and <=7 ? (Route)(Mode.SelectedIndex-1) : null;
+        if(!selected.HasValue && !bellOnly) selected=externalHud?.Band switch {"band_bonus"=>Route.Reprise,"band_copy"=>Route.Dusk,"band_upgrade"=>Route.Muelsyse,_=>null};
         var route=_coach.Follow(t,selected,preview || round==0 ? null : _followed,bellOnly);
         if (!preview && round>0) _followed=route;
         var fit=_ranked.Single(f=>f.Route==route);
@@ -561,9 +564,15 @@ public partial class CoachView : UserControl
         if(reverse) t=t with {Used=Once.IsChecked==true};
         bool chiave=route==Route.Chiave;
         Refresh.Visibility=chiave?Visibility.Visible:Visibility.Collapsed;
-        Used.Visibility=chiave || reverse?Visibility.Collapsed:Visibility.Visible;
+        bool reprise=route==Route.Reprise;
+        RepriseOptions.Visibility=reprise?Visibility.Visible:Visibility.Collapsed;
+        NowLabel.Text=reprise && AlphaEnabled.IsChecked==true ? "规则建议" : "现在做";
+        if(reprise) t=t with {Used=BonusUsed.IsChecked==true};
+        Used.Visibility=chiave || reverse || reprise?Visibility.Collapsed:Visibility.Visible;
         FocusBox.Visibility=route==Route.Quintus?Visibility.Visible:Visibility.Collapsed;
         var a=_coach.Evaluate(route,t);
+        UpdateAlpha(reprise && (preview || hud?.IsPreparation!=false),t,preview,externalUnits,
+            externalArk?.Shop?.Any(z=>z.Frozen),Free.Text.Length>0 ? live.Free : preview ? null : rolls.Free);
         _lastAdvice=a;
         if (!preview && !reward && a.Offer is string offer)
             foreach(var card in shop) _alternatives[card.Name]=(offer,Environment.TickCount64);

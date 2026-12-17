@@ -22,7 +22,7 @@ public sealed partial class RunCoach
     public Route Follow(Turn turn,Route? selected,Route? previous=null,bool bellOnly=false)
     {
         if (selected.HasValue) return selected.Value;
-        var allowed=Rank().Where(f=>f.Viable && (!bellOnly || f.Route is Route.Siracusa or Route.Suzuran)).ToArray();
+        var allowed=Rank().Where(f=>f.Viable && f.Route!=Route.Reprise && (!bellOnly || f.Route is Route.Siracusa or Route.Suzuran)).ToArray();
         var hand=turn.Pool.Owned.Where(Ok).ToHashSet();
         if (turn.Live?.Board is { } b && b.Round==turn.Round)
             hand.UnionWith(b.Units.Where(u=>!u.NeedsReview && u.Name!=null && Ok(u.Name) && (!turn.Pool.ManualLimits.ContainsKey(u.Name) || turn.Pool.IsOwned(u.Name))).Select(u=>u.Name!));

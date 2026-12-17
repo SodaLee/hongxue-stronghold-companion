@@ -108,8 +108,38 @@ Turn Sample(int round,int level,string hand="",string shelf="",int? money=9,int?
         .Select(n=>new ShopItem{Name=n}).ToArray());
 }
 Fit Rank(Route id) => coach.Rank().Single(f=>f.Route==id);
+{
+    var first = Sample(4,2,"镜匠 镜匠","镜匠",7,5);
+    var up = coach.Evaluate(Reprise,first);
+    Check(up.WillLevel && up.Purchase=="镜匠" && up.Steps[0].Contains("升到"),"double reward budget");
+    var tight = coach.Evaluate(Reprise,first with {Money=6});
+    Check(!tight.WillLevel && tight.Purchase=="镜匠","reserve last copy");
+    var later = coach.Evaluate(Reprise,first with {Used=true});
+    Check(later.Purchase==null && later.Steps.First().Contains("冻结"),"save second merge");
+    Check(coach.Evaluate(Reprise,first with {Used=true,Pressure=true}).Purchase=="镜匠","survival override");
+    Check(coach.Evaluate(Reprise,first with {Used=true,Reward=true,Money=0}).Purchase=="镜匠","free offer");
+    Check(coach.Evaluate(Reprise,Sample(3,2,"星极","星极",3)).Purchase=="星极","two copy operator");
+    Check(coach.Follow(Sample(2,2,"复奏"),null)!=Reprise,"operator is not a strategy");
+    var snapshot=new AlphaSnapshot("band_bonus",3,2,4,7,0,1,false,null,
+        [new("镜匠",false,true),new("镜匠",false,false),new("角峰",true,true)],
+        [new("镜匠",2),new("奥斯塔",3),new("复奏",3)],new Dictionary<string,int>{{"精准",6}},[],[],[],[],false);
+    Check(AlphaBridge.Describe(snapshot,new("sell",1,0))=="","protect pair");
+    Check(AlphaBridge.Describe(snapshot,new("sell",2,0))=="","protect elite");
+    Check(AlphaBridge.Describe(snapshot,new("buy",4,1))=="","ignore bad slot");
+    Check(AlphaBridge.Describe(snapshot,new("level",-1,1))=="","reject unaffordable level");
+    if(args is ["--alpha",var folder])
+    {
+        var answer=await AlphaBridge.Query(folder,snapshot,CancellationToken.None);
+        Console.WriteLine(answer);
+        Check(answer.Contains("买镜匠"),"live Alpha-Ark base inference");
+        string reward=await AlphaBridge.Query(folder,snapshot with {Reward=true,Money=0},CancellationToken.None);
+        Console.WriteLine(reward);
+        Check(reward.Contains("免费选") && !reward.Contains("买镜匠"),"discard earlier reply");
+        return;
+    }
+}
 ReversalCases.Run(coach,bans,Check);
-Check(coach.Rank().Length==7 && coach.Rank().All(x=>x.Viable),"all available");
+Check(coach.Rank().Length==8 && coach.Rank().All(x=>x.Viable),"all available");
 Check(Rank(Quintus).Reason.Contains("13 条"),"growth branches");
 Check(!valid.Contains("乌有")&&!valid.Contains("矩")&&valid.Contains("诗怀雅")&&valid.Contains("截云"),"rotation");
 string rules = File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"strategies.json"));

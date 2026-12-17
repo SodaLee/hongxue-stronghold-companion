@@ -5,7 +5,7 @@ using HongxueCompanion.Core.ViewModels;
 
 namespace HongxueCompanion.Core.Coach;
 
-public enum Route { Quintus, Chiave, Siracusa, DurNar, Suzuran, Dusk, Muelsyse }
+public enum Route { Quintus, Chiave, Siracusa, DurNar, Suzuran, Dusk, Muelsyse, Reprise }
 public sealed record Fit(Route Route, string Name, string Strategy, int Score, string Reason)
 {
     public bool Viable => Score > 0;
@@ -106,6 +106,8 @@ public sealed partial class RunCoach
             77+support,"星源","卡达","阿米娅","安洁莉娜");
         Add(Route.Muelsyse,"云迹倒转 · 缪缪","至纯凝结",miracle,why,"云迹直接晋升，提早启动奇迹",
             74+support,"星源","卡达","阿米娅");
+        // A passive strategy cannot be inferred from owning the operator with the same name.
+        Add(Route.Reprise,"复奏","二重奏",_ops.Keys.Any(Ok),"无可用干员","本轮首次晋升额外领奖，适合保留多组对子",60);
         return routes.OrderByDescending(x => x.Score).ToArray();
     }
 
@@ -124,6 +126,7 @@ public sealed partial class RunCoach
         bool Passed(string n)=>!t.Reward && (actions?.Passed.Contains(n)==true || actions?.Sold.Contains(n)==true);
         offers.RemoveAll(item=>Passed(item.Name));
         var battle=new Situation(this,route,t,owned,offers);
+        if(route==Route.Reprise) return battle.Reprise(offers);
         if(route is Route.Dusk or Route.Muelsyse) return battle.Reversal(offers);
         var live = route == Route.Quintus ? null : battle;
         owned.UnionWith(battle.Owned);
